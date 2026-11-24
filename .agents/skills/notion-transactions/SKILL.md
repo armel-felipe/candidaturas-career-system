@@ -102,7 +102,35 @@ Atualizar a descrição de uma vaga existente, sempre com dry-run antes:
 ```bash
 python3 scripts/notion_sync.py update-description-record <id_unico> --job-description <arquivo.md> --source-url "<url>" --dry-run
 python3 scripts/notion_sync.py update-description-record <id_unico> --job-description <arquivo.md> --source-url "<url>"
+
+Anexar arquivo local a uma propriedade `files`, sempre com dry-run antes:
+
+```bash
+npm run notion:attach-file -- <id_unico> --file <arquivo> --property "<campo files>" --dry-run
+npm run notion:attach-file -- <id_unico> --file <arquivo> --property "<campo files>"
 ```
+
+O comando valida o registro, `Etapa Funil`, propriedade `files`, caminho/MIME/
+hash do arquivo e mantém receipt idempotente em
+`.career-state/notion_file_upload_receipts.json`. Uploads diretos são limitados
+a 20 MiB; arquivos maiores devem ser tratados por uma implementação multipart
+específica, não por contorno manual da API.
+```
+
+Remover registro duplicado ou inválido do tracker, sem apagar dados:
+
+```bash
+./scripts/python.sh scripts/notion_sync.py archive-record <id_unico> --reason "<justificativa>" --dry-run
+./scripts/python.sh scripts/notion_sync.py archive-record <id_unico> --reason "<justificativa>" --archive-page
+./scripts/python.sh scripts/notion_sync.py archive-record <id_unico> --reason "<justificativa>" --archive-page --receipt outputs/_tmp/notion_archive_receipt_<id>.json
+```
+
+O comando exige `--reason`, respeita o gate de `Etapa Funil` (só registros em
+etapa ativa podem ser removidos), grava `Etapa Funil = Deletada` e, com
+`--archive-page`, move a página para a lixeira do Notion. O receipt auditável
+vai para `.career-state/notion_archive_receipts.json` ou para o caminho de
+`--receipt`. Usar somente para duplicata comprovada ou registro inválido; nunca
+para apagar histórico de candidatura real.
 
 Criar registro a partir do FIT_MAP ativo, sempre com dry-run antes quando a operação exigir preview:
 
@@ -220,6 +248,31 @@ Informar de forma objetiva:
 - arquivo de descrição ou FIT_MAP usado;
 - se foi dry-run ou escrita real;
 - próximos bloqueios, quando houver.
+
+## Fluxo direto: anexo do CV e governança
+
+No modo bot único direto, dois passos NÃO são cobertos pelo `notion:create-current` e
+precisam ser executados explicitamente; runbook completo em
+`references/fluxo-direto-governanca-e-anexos.md` (`NOTION-007`/`NOTION-008` no roadmap):
+
+1. **Anexar o DOCX aprovado** com `notion:attach-file -- <record_id> --file outputs/<cv>.docx
+   --property "cv especifico" --receipt outputs/_tmp/notion_attach_receipt_<record_id>.json`.
+   O campo de arquivo é `cv especifico` (`Arquivo final aprovado` é `rich_text`).
+   Sempre passar `--receipt` para `outputs/_tmp/`: o default
+   `.career-state/notion_file_upload_receipts.json` é root-owned e a falha de gravação
+   acontece DEPOIS do `update_page`, o que faz uma retentativa duplicar o anexo.
+2. **Governança** (`Status revisão CV`, `Keywords cobertas no CV`, `Arquivo final
+   aprovado`, `Idioma CV requerido`/`final`, `Estado final`): o fluxo direto não passa
+   pelo enriquecimento `_fit_map_for_notion()` nem cria
+   `.career-state/applications_v2/<record_id>/`, então esses campos ficam vazios. Semear
+   o espelho com `scripts/seed_notion_governance_mirror.py <application_id> <record_id>`,
+   rodar `refresh-applications-cache` e aplicar
+   `scripts/gov_backfill_one_record.py <record_id> <report>` (o
+   `backfill-governance-fields` global exclui `Aplicação andamento`).
+
+Scripts auxiliares desta skill (read-only ou escopados, sem MCP):
+`scripts/probe_notion_files.py`, `scripts/fix_notion_files_duplicate.py`,
+`scripts/seed_notion_governance_mirror.py`, `scripts/gov_backfill_one_record.py`.
 
 ## Execucao Multiagente
 

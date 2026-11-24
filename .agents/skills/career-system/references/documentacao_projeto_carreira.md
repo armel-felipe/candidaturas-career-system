@@ -21,7 +21,8 @@ ANÁLISE: career-fit-analysis → produz o FIT_MAP (mapa interno de aderência)
          ↓
 PRODUÇÃO (paralela ou sequencial, conforme necessidade):
   ├── cv-generator     → CV em DOCX ou PDF
-  ├── feras-pitch      → Pitch oral / resumo Gupy / Sobre LinkedIn
+  ├── feras-pitch      → Pitch oral / Sobre LinkedIn
+  ├── apresentacao-gupy → Apresentação e perguntas comportamentais do Gupy
   ├── cover-letter     → Carta de apresentação
   ├── habilidades-chave → habilidades ranqueadas + resumo para plataforma ATS
   └── networking-message → Mensagem de abordagem no LinkedIn
@@ -198,9 +199,9 @@ Após entrega: chamar `output-reviewer`. Exibir bloco de ajustes narrativos apli
 ---
 
 ### SKILL 3 — `feras-pitch`
-**Papel:** Gera a narrativa de apresentação pessoal — pitch oral (~2 min), resumo para Gupy (500–600 chars) ou seção "Sobre" do LinkedIn.
+**Papel:** Gera a narrativa de apresentação pessoal — pitch oral (~2 min) ou seção "Sobre" do LinkedIn.
 
-**Quando acionar:** "gera o FERAS", "faz o pitch", "como me apresento", "me fale sobre você", "resumo para o Gupy", "escreve o Sobre do LinkedIn".
+**Quando acionar:** "gera o FERAS", "faz o pitch", "como me apresento", "me fale sobre você", "escreve o Sobre do LinkedIn".
 
 **O que é o FERAS:**
 Metodologia de pitch estruturada em 5 letras:
@@ -212,10 +213,24 @@ Metodologia de pitch estruturada em 5 letras:
 
 A seleção de qual experiência e qual resultado usar é ditada pelo `historias_selecionadas.principal` do FIT_MAP — nunca pela preferência do sistema.
 
-**3 formatos de saída:**
+**2 formatos de saída:**
 - **Pitch oral completo:** ~2 minutos, todas as 5 letras, tom conversacional, com marcadores de pausa
-- **Resumo de CV/Gupy:** 500–600 chars, direto, sem saudação, apenas F+E+R condensados
 - **Seção Sobre do LinkedIn:** 3–5 parágrafos — quem sou / trajetória com número / como opero / ambição
+
+Após geração: chamar `output-reviewer` antes de exibir ao usuário.
+
+> O campo livre do Gupy (850–1.200 chars) e as perguntas comportamentais do Gupy são gerados pela skill `apresentacao-gupy`, não por esta.
+
+---
+
+### SKILL 3B — `apresentacao-gupy`
+**Papel:** Gera a apresentação pessoal para o campo livre de portais Gupy e respostas a perguntas comportamentais do processo.
+
+**Quando acionar:** "apresentação Gupy", "resumo Gupy", "Sobre você" no portal, "texto para o Gupy", "pergunta comportamental do Gupy".
+
+**Formatos:** apresentação geral (850–1.200 chars), "descreva suas experiências" (800–950 chars) e pergunta comportamental (500–800 chars), todos em bloco único fluido, primeira pessoa, sem rótulos F/E/R/A/S.
+
+**Regras-chave:** cobertura por equivalente PT-BR do `keyword_translation_registry.json`; gap setorial não se nega nem se nomeia; fechamento nomeia empresa e cargo; artefato persistido em `.career-state/applications_v2/<id>/gupy_apresentacao.md`.
 
 Após geração: chamar `output-reviewer` antes de exibir ao usuário.
 
@@ -325,9 +340,9 @@ PASSO 2: cv-generator
          ↓ output-reviewer: verifica todos os critérios → corrige até aprovação
          ↓ present_files → arquivo entregue ao usuário
 
-PASSO 3: feras-pitch
-         ↓ consome FIT_MAP → seleciona formato (oral / resumo Gupy / LinkedIn)
-         ↓ preenche FERAS com histórias do FIT_MAP
+PASSO 3: feras-pitch / apresentacao-gupy
+         ↓ consome FIT_MAP → feras: pitch oral ou Sobre LinkedIn
+         ↓ apresentacao-gupy: campo livre do Gupy (850-1200 chars) ou pergunta comportamental
          ↓ output-reviewer → aprovação → exibe ao usuário
 
 PASSO 4: cover-letter
@@ -402,8 +417,9 @@ O sistema usa gatilhos linguísticos para identificar qual skill acionar. Abaixo
 | "analisa essa vaga" / cola anúncio | `career-fit-analysis` |
 | "gera o CV" / "adapta o currículo" | `career-fit-analysis` → `cv-generator` |
 | "faz o pitch" / "me fale sobre você" / "FERAS" | `career-fit-analysis` → `feras-pitch` |
+| "apresentação Gupy" / "resumo Gupy" / "Sobre você" no portal | `career-fit-analysis` → `apresentacao-gupy` |
 | "faz a carta" / "cover letter" | `career-fit-analysis` → `cover-letter` |
-| "seleciona habilidades" / "resumo para Gupy" / "traga x habilidades mercado livre" | `career-fit-analysis` → `habilidades-chave` |
+| "seleciona habilidades" / "habilidades Gupy" / "traga x habilidades mercado livre" | `career-fit-analysis` → `habilidades-chave` |
 | "escreve a mensagem de networking" | `networking-message` |
 | "revisa o CV" / "confere a carta" / "está bom?" | `output-reviewer` |
 | "quais vagas combinam comigo" | `career-fit-analysis` (Modo 2) |

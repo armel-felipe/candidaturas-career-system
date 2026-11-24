@@ -1,0 +1,174 @@
+{
+  "kind": "experiencias_area_especializacao",
+  "source": "Catálogo estável por experience_id do cv_content",
+  "updated_at": "2026-11-24T10:22:26.150656+00:00",
+  "entries": [
+    {
+      "experience_id": "wehandle_head_operacoes",
+      "company": "wehandle",
+      "role": "Head de Operações",
+      "period": "maio/2024 a fev/2026",
+      "area": "Telemarketing",
+      "especializacao": "SAC",
+      "nivel": "Diretor",
+      "notes": "Operação de suporte/CX/backoffice. SAC é o encaixe funcional; Backoffice também é defensável quando o foco for estrutura de atendimento.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [
+        {
+          "area": "Administração",
+          "especializacao": "Administração Geral",
+          "nivel": "Diretor",
+          "when": "leitura neutra de gestão, sem sinalizar call center"
+        },
+        {
+          "area": "Telemarketing",
+          "especializacao": "Backoffice",
+          "nivel": "Diretor",
+          "when": "foco em retaguarda operacional e processos internos"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "ifood_diretor_operacoes",
+      "company": "iFood",
+      "role": "Diretor de Operações",
+      "period": "abr/2022 a mar/2024",
+      "area": "Logística",
+      "especializacao": "Logística",
+      "nivel": "Diretor",
+      "notes": "Operação logística de malha, frota e nível de serviço.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [
+        {
+          "area": "Logística",
+          "especializacao": "Rotas",
+          "nivel": "Diretor",
+          "when": "foco em roteirização e operação de última milha"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "ifood_head_operacoes",
+      "company": "iFood",
+      "role": "Head de Operações",
+      "period": "nov/2018 a mar/2022",
+      "area": "Logística",
+      "especializacao": "Logística",
+      "nivel": "Diretor",
+      "notes": "Head é nível de direção neste contexto (reporte a C-level, gestão de gerentes). Usar Gerente apenas se a prioridade for evidenciar progressão Head → Diretor.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [
+        {
+          "area": "Logística",
+          "especializacao": "Logística",
+          "nivel": "Gerente",
+          "when": "narrativa que precisa mostrar progressão até Diretor"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "vivareal_planejamento_operacoes",
+      "company": "VivaReal",
+      "role": "Gerente de Planejamento Comercial e Operações",
+      "period": "mai/2015 a dez/2017",
+      "area": "Comercial, Vendas",
+      "especializacao": "Venda Interna",
+      "nivel": "Gerente",
+      "notes": "Planejamento comercial, esteira de SDR e operações de vendas inbound. Alternativa neutra para vagas de gestão geral.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [
+        {
+          "area": "Administração",
+          "especializacao": "Administração Geral",
+          "nivel": "Gerente",
+          "when": "vaga de gestão geral sem foco comercial"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "trifil_sop",
+      "company": "Scalina (Trifil)",
+      "role": "Coordenador de S&OP e Planejamento de Produção",
+      "period": "jan/2010 a set/2014",
+      "area": "Industrial, Produção, Fábrica",
+      "especializacao": "PCP",
+      "nivel": "Coordenador",
+      "notes": "Núcleo industrial do perfil: PCP, MRP, capacidade, OTIF e custo industrial.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [
+        {
+          "area": "Industrial, Produção, Fábrica",
+          "especializacao": "Produção",
+          "nivel": "Coordenador",
+          "when": "vaga com foco em chão de fábrica e não em planejamento"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "trifil_inteligencia_comercial",
+      "company": "Scalina (Trifil)",
+      "role": "Coordenador de Inteligência Comercial",
+      "period": "jan/2009 a dez/2009",
+      "area": "Marketing",
+      "especializacao": "Inteligência de Mercado / Estratégia",
+      "nivel": "Coordenador",
+      "notes": "Inteligência comercial e de mercado; não há área de inteligência comercial na taxonomia.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "trifil_materiais",
+      "company": "Scalina (Trifil)",
+      "role": "Coordenador de Planejamento de Materiais",
+      "period": "nov/2007 a dez/2008",
+      "area": "Compras",
+      "especializacao": "Materiais",
+      "nivel": "Coordenador",
+      "notes": "Planejamento de materiais, strategic sourcing, estoque e giro.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T00:00:00+00:00",
+      "alternatives": [
+        {
+          "area": "Compras",
+          "especializacao": "Suprimentos",
+          "nivel": "Coordenador",
+          "when": "vaga com foco em cadeia de suprimentos e não em compras"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    },
+    {
+      "experience_id": "trifil_expedicao",
+      "company": "Scalina (Trifil)",
+      "role": "Coordenador de Expedição",
+      "period": "jan/2007 a out/2007",
+      "area": "Logística",
+      "especializacao": "Distribuição, Recebimento e Expedição",
+      "nivel": "Coordenador",
+      "notes": "Centro de expedição, picking, packing, acurácia de estoque e WMS.",
+      "created_at": "2026-11-24T00:00:00+00:00",
+      "updated_at": "2026-11-24T10:22:26.150624+00:00",
+      "alternatives": [
+        {
+          "area": "Logística",
+          "especializacao": "Estoque, Armazenagem, Depósito",
+          "nivel": "Coordenador",
+          "when": "foco em armazenagem e inventário, não em expedição"
+        }
+      ],
+      "source": "application:local_20261124T002615_254252_reset_madeira_ecol_gica_f49bdde9"
+    }
+  ]
+}

@@ -35,6 +35,21 @@ Gupy são pós-processamento e ficam fora do fechamento desta skill.
   `.career-state/workflow_state.json` para escolher a vaga.
 - Nunca escrever, limpar ou sincronizar destrutivamente `workflow_state.json`.
 
+## Precedência operacional do runtime
+
+Modo operacional ativo: **bot único direto**. Neste workspace, a decisão vigente
+em `AGENTS.md` é:
+`vagas_bot_01` executa diretamente na raiz canônica `/workspace/candidaturas`.
+Essa decisão prevalece sobre qualquer seção histórica desta skill que descreva
+Harness, células ou execução celular. Não iniciar `vagas_bot_02`, não usar
+`applications:plan`, `applications:run`, `cell_requests`, manifests ou
+heartbeat celular para atender um pedido end-to-end.
+
+Uma rota celular só pode ser considerada em uma implantação separada que tenha
+optado explicitamente por `CAREER_RUNTIME_MODE=cellular`. A ausência dessa
+variável não é autorização: o CLI bloqueia mutações celulares no perfil direto
+antes de criar uma run ou lease.
+
 ## Fluxo do pacote-base
 
 ### 1. Intake
@@ -50,45 +65,28 @@ npm run agent:evaluate-notion -- <id_unico>
 Guardar o `application_id` e o fingerprint retornados. Se houver interrupção,
 retomar com `npm run intake:resume -- --application-id "<id>"`.
 
-### Rota de produção celular
+### Rota direta do pacote-base
 
-O pedido end-to-end (`processe a vaga`, `faz tudo`, `analisa e registra`) não é
-executado como uma sequência livre de comandos pelo modelo. Depois do intake,
-criar ou retomar um único plano serial do pacote-base:
+O pedido end-to-end (`processe a vaga`, `faz tudo`, `analisa e registra`) segue
+uma sequência direta, sempre com o mesmo `application_id` e somente com os
+arquivos scoped da candidatura:
 
-```bash
-npm run applications:plan -- --application-id "<id>" --deliverable cv --deliverable notion --execution-mode serial
-npm run applications:run -- --application-id "<id>" --run-id "<run_id_retornado>" --run-agent
-npm run applications:inspect-run -- --application-id "<id>" --run-id "<run_id>"
-```
+1. concluir ou retomar o intake com `intake:resume`;
+2. finalizar e validar o FIT_MAP com `fit-map:finalize` e
+   `validate:fit-map:quality`;
+3. executar `context:assert-active`, derivados e a cadeia canônica do CV;
+4. aprovar e entregar o DOCX com `cv:deliver`, confirmando o relatório de
+   entrega;
+5. criar ou atualizar o Notion com o comando scoped correspondente, usando o
+   FIT_MAP e a descrição da candidatura, e confirmar o receipt direto;
+6. verificar a projeção SQLite e só declarar `core_package_sealed` quando os
+   gates de CV, entrega e Notion estiverem presentes.
 
-O plano persiste a ordem canônica `normalize -> analyze -> cv -> delivery ->
-notion -> seal`. Cada continuação executa somente o estágio atual e chama
-`applications:run --run-agent` uma vez. Após uma etapa intermediária, parar e
-retornar `ready`/`running` com `next_stage`; estados `awaiting_agent`,
-`awaiting_approval` e `blocked` também interrompem o avanço. Uma confirmação
-curta como “continue” retoma o mesmo `application_id` e `run_id`; não criar um
-novo plano nem recomeçar uma etapa validada. `completed` só é válido quando o
-SQLite tiver selado `core_package_sealed`.
-
-O pedido do usuário pode listar as ações em outra numeração, mas não altera essa
-ordem nem autoriza execução em ondas. Não executar etapa posterior manualmente,
-usar o executor wave, ou chamar comandos de CV/Notion fora do plano serial.
-
-Se uma célula bloquear, reparar somente o nó indicado e retomar o mesmo `run_id`:
-
-```bash
-npm run applications:repair -- --application-id "<id>" --run-id "<run_id>" --node "<node_id>" --reason "<motivo objetivo>"
-```
-
-O agente não pode cair para `fit-map:finalize` ou injetar provenance no FIT_MAP
-para contornar um bloqueio celular. Se faltar binding, manifest ou receipt,
-declarar a execução bloqueada com o nó e o motivo objetivos. Quando `notion`
-faz parte do plano, ele é o estágio final do mesmo pacote-base, depois do receipt
-de entrega do CV; não criar uma sequência Notion paralela. Autorizações externas
-e receipts continuam gates obrigatórios: se o Notion retornar
-`awaiting_approval`, permanecer pendente e retomar o mesmo plano após a
-autorização.
+Não tratar uma run celular histórica como pendência operacional do pacote
+direto. Ela pode ser inspecionada para diagnóstico, mas não deve ser retomada,
+reparada ou usada para decidir a candidatura ativa. Bloqueios de permissão de
+arquivos celulares não são motivo para bloquear a geração direta de CV ou o
+registro direto do Notion.
 
 ### 2. FIT_MAP
 

@@ -57,18 +57,26 @@ compatibilidade/exportação e não autoridade de seleção.
 Antes de gerar a resposta ou gravar artefatos desta skill, executar:
 
 ```bash
-npm run habilidades:check
+npm run habilidades:check -- --application-id "<application_id>"
 ```
+
+`--application-id` é obrigatório (o catálogo é app-scoped); o comando falha sem ele. Não pedir o
+`application_id` ao usuário quando a sessão/SQLite já resolve a candidatura.
 
 Depois de gerar o arquivo final de habilidades, validar o artefato conforme a plataforma:
 
 ```bash
 # Gupy
-npm run habilidades:validate:gupy -- <arquivo_habilidades_gupy.md>
+npm run habilidades:validate:gupy -- <arquivo_habilidades_gupy.md> --application-id "<application_id>"
 
 # Mercado Livre / catálogo externo
-npm run habilidades:validate:mercado-livre -- <arquivo_habilidades_mercado_livre.md>
+npm run habilidades:validate:mercado-livre -- <arquivo_habilidades_mercado_livre.md> --application-id "<application_id>"
 ```
+
+O caminho do artefato é **posicional**: o script npm já injeta `--artifact`. Repetir `--artifact <path>`
+duplica a flag e quebra o comando (`argument --artifact: expected one argument`).
+O validador exige o rótulo exatamente como está no catálogo do modo (`habilidades_mercado_livre.json`
+para `mercado_livre`); habilidade fora do catálogo falha mesmo quando a história é defensável.
 
 No heartbeat v2, os caminhos esperados são `.career-state/applications_v2/<ID>/habilidades_gupy.md` e `.career-state/applications_v2/<ID>/habilidades_mercado_livre.md`; ambos são validados localmente antes do DOCX e da finalização.
 

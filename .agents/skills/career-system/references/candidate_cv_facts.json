@@ -12,7 +12,7 @@
       "id": "wehandle_head_operacoes",
       "company": "wehandle",
       "role": "Head de Operações",
-      "period": "maio/2024 — fev/2026",
+      "period": "maio/2024 a fev/2026",
       "order": 1,
       "focus_terms": [
         "cx",
@@ -21,11 +21,11 @@
         "liderança",
         "transformação digital"
       ],
-      "scope_bullet": "Fui responsável pela operação de suporte, CX e backoffice, liderando um time de 30 pessoas e conectando atendimento, produto e dados para acelerar a transformação digital da companhia. Atuei com Governança de Portfólio de Projetos, Gestão de CAPEX e Business Case e ROI nas migrações de plataforma.",
+      "scope_bullet": "Fui responsável pela operação de suporte, CX e backoffice com um time de 30 pessoas, conectando atendimento, produto e dados para acelerar a transformação digital da companhia. Estruturei rotinas de Gestão de Projetos, governança das migrações de plataforma e gestão da mudança nas equipes, com cenários de resultado e leitura de margem para decisão.",
       "result_bullet": "Reduzi o custo por atendimento de R$4,14 para R$3,61 (-13%), elevei o CSAT de 85% para 92%, reduzi o TME de 20 para 8 minutos e gerei impacto de 15% na margem bruta.",
       "leverage": {
-        "default": "Implantei duas migrações de plataforma e automação com inteligência artificial humanizada para absorver volume de contatos de primeiro nível, o que liberou o time para resolver casos complexos e melhorar a experiência do cliente final.",
-        "project_management": "Coordenei duas migrações de plataforma, organizei dependências entre atendimento, produto e tecnologia e usei integrações via API para sustentar rollout operacional com governança de portfólio, gestão de mudança, melhoria de processos e eficiência operacional — o que permitiu que o time de backoffice se dedicasse à resolução de casos com maior impacto na margem bruta. Construí dashboards executivos conectando indicadores financeiros e operacionais para dar visibilidade em tempo real à tomada de decisão, gerando value creation mensurável com redução de 13% no custo por atendimento e 15% de impacto na margem bruta.",
+        "default": "Implantei duas migrações de plataforma e automação com inteligência artificial humanizada para elevar a eficiência operacional e absorver volume de contatos de primeiro nível, o que liberou o time para resolver casos complexos e melhorar a experiência do cliente final.",
+        "project_management": "Coordenei duas migrações de plataforma de atendimento, organizei dependências entre atendimento, produto e tecnologia e conectei os dados da operação ao datalake da empresa via API, implantando Zendesk como plataforma central IA first para elevar a eficiência operacional. Estruturei gestão de projetos e rituais de governança com registro de decisões, planos de ação e indicadores para dar previsibilidade à execução.",
         "cx_saas_operations": "Estruturei migrações de plataforma, automação com inteligência artificial humanizada e integrações via API para absorver contatos de alto volume no primeiro nível e permitir que o time de backoffice se dedicasse à resolução de casos com maior impacto na margem bruta."
       }
     },
@@ -33,7 +33,7 @@
       "id": "ifood_diretor_operacoes",
       "company": "iFood",
       "role": "Diretor de Operações",
-      "period": "abr/2022 — mar/2024",
+      "period": "abr/2022 a mar/2024",
       "order": 2,
       "focus_terms": [
         "budget",
@@ -43,11 +43,11 @@
         "pipeline",
         "planejamento estratégico"
       ],
-      "scope_bullet": "Fui responsável por FieldOps, Meios de Pagamento e Novos Negócios, liderando 240 pessoas entre diretos e indiretos e operando growth com expansão geográfica, frota dedicada, gestão de contratos e alocação de budget em operações de grande porte. Liderei o Planejamento de Capacidade Logística, Network Design e Modelagem de Rede, S&OP Executivo, Otimização de Custos Logísticos e Expansão Geográfica de Rede com budget de R$300MM/ano.",
+      "scope_bullet": "Fui responsável por FieldOps, Meios de Pagamento e Novos Negócios, liderando 240 pessoas entre diretos e indiretos. Liderei a Gestão de Operações, o Planejamento de Capacidade Logística, o S&OP Executivo, o P&L da operação com budget de R$300MM/ano em custo logístico e a expansão geográfica da rede, com foco em melhoria contínua, governança de processos e cultura de KPIs para eficiência operacional.",
       "result_bullet": "Ampliei a cobertura logística de 400 para 800 cidades, reduzi a indisponibilidade da frota de 5% para 1% e aumentei viagens agrupadas de 12% para 25%.",
       "leverage": {
-        "default": "Conduzi um rito executivo mensal de S&OP com marketing, produto, supply e operação, usando cenários e trade-offs para alocar frota e budget — o que permitiu que a expansão de 400 para 800 cidades acontecesse com menor custo por cidade e maior taxa de utilização de frota. Como parte do controle financeiro da operação, gerenciei budget de R$300MM/ano com indicadores de desempenho em tempo real, planejamento logístico integrado e governança de contratos com fornecedores de frota e tecnologia.",
-        "project_management": "Coordenei marketing, produto, supply e operação em um rito executivo mensal de S&OP, desdobrando cenários, riscos e dependências para sustentar decisões transversais de crescimento com governança de portfólio, KPIs e OKRs e visão de PMO executivo — o que permitiu que a expansão de 400 para 800 cidades acontecesse com menor custo por cidade e maior taxa de utilização de frota. Liderei o ciclo anual de planejamento estratégico com alocação de capital de R$300MM/ano, apresentando cenários e trade-offs em comitês executivos com accountability de resultados e conectando estratégia corporativa à execução operacional.",
+        "default": "Conduzi um rito executivo mensal de S&OP com marketing, produto, supply e operação, usando cenários e trade-offs para alocar frota e budget, e sustentei demonstrações de resultados, relatórios gerenciais e indicadores de performance para a leitura executiva semanal junto à diretoria financeira.",
+        "project_management": "Coordenei marketing, produto, supply e operação em gestão integrada de áreas via rito executivo mensal de S&OP, com leitura semanal de DRE e variação entre realizado e planejado. Estruturei governança e rituais de gestão com KPIs e OKRs, relacionamento com C-level e interface direta entre operação, tecnologia e finanças para sustentar decisões transversais de crescimento. Usei forecast e cenários para alinhar demanda, capacidade e nível de serviço.",
         "planning_sop_capacity": "Conduzi um rito executivo mensal de S&OP com marketing, produto, supply e operação, usando cenários, trade-offs e governança para balancear capacidade, custo e nível de serviço."
       }
     },
@@ -55,7 +55,7 @@
       "id": "ifood_head_operacoes",
       "company": "iFood",
       "role": "Head de Operações",
-      "period": "nov/2018 — mar/2022",
+      "period": "nov/2018 a mar/2022",
       "order": 3,
       "focus_terms": [
         "dados",
@@ -64,11 +64,11 @@
         "growth",
         "pricing"
       ],
-      "scope_bullet": "Fui responsável por liveOps, regionalOps, pricing, modelagem de dados e planejamento de frota, liderando 28 pessoas em uma operação que exigia decisões rápidas e coordenação multifuncional.",
-      "result_bullet": "Gerei saving de R$70MM/ano com um simulador de nível de serviço, reduzi o custo de distribuição de MPOS em 80%, cortei o prazo de entrega de 14 para 2 dias e reduzi cancelamentos em 60% no México.",
+      "scope_bullet": "Fui responsável por liveOps, regionalOps, pricing, modelagem de dados e gestão de capacidade da frota, liderando equipes multidisciplinares de 28 pessoas em uma operação que exigia decisões rápidas e coordenação multifuncional.",
+      "result_bullet": "Gerei saving de R$70MM/ano com um simulador de nível de serviço, conduzi a operação do México com redução de 60% de cancelamentos e reduzi o custo de distribuição de MPOS em 80% com prazo de entrega de 14 para 2 dias.",
       "leverage": {
-        "default": "Modelei dados com SQL e Databricks e conduzi testes controlados de pricing e incentivos para calibrar oferta e demanda em tempo real — o que permitiu dimensionar frota e alocar recursos onde o impacto no nível de serviço era maior e o custo por entrega, menor.",
-        "project_management": "Estruturei dashboards em Grafana, modelei dados com SQL e conduzi testes controlados de pricing para alinhar produto, operação e planejamento em decisões rápidas com visibilidade executiva.",
+        "default": "Fiz análise de dados com SQL e Databricks e conduzi testes controlados de pricing e incentivos para calibrar oferta e demanda em tempo real — o que permitiu dimensionar frota e alocar recursos onde o impacto no nível de serviço era maior e o custo por entrega, menor.",
+        "project_management": "Estruturei painel de indicadores em tempo real no Grafana, modelei dados com SQL e Databricks e usei indicadores para tomada de decisão em testes controlados de pricing, alinhando produto, operação e planejamento com visibilidade executiva.",
         "product_revenue_business_ops": "Modelei dados com SQL, Databricks e Tableau, criei dashboards em Grafana e conduzi testes controlados de pricing para equilibrar oferta, demanda e performance de negócio."
       }
     },
@@ -76,7 +76,7 @@
       "id": "renault_cs",
       "company": "Renault do Brasil",
       "role": "Gerente de Customer Success",
-      "period": "jan/2018 — out/2018",
+      "period": "jan/2018 a out/2018",
       "order": 4,
       "focus_terms": [
         "conversão",
@@ -95,7 +95,7 @@
       "id": "vivareal_planejamento_operacoes",
       "company": "VivaReal",
       "role": "Gerente de Planejamento Comercial e Operações",
-      "period": "mai/2015 — dez/2017",
+      "period": "mai/2015 a dez/2017",
       "order": 5,
       "focus_terms": [
         "canais de vendas",
@@ -109,15 +109,15 @@
       "result_bullet": "Elevei a taxa de conversão de SDR inbound de 18% para 50%, reduzi o custo de vendas em 40%, recuperei R$1M em campanhas de inadimplência e escalei a área desenhada de CS para 91 pessoas.",
       "leverage": {
         "default": "Organizei o pipeline de SDR e defini metas com o time comercial com base em dashboards diários de conversão — o que permitiu identificar rapidamente quais estágios do funil estavam perdendo leads e corrigir o posicionamento antes que o custo de aquisição subisse.",
-        "project_management": "Coordenei SQL, Excel automatizado, pipeline de SDR e priorização de roadmap de produto para alinhar stakeholders, destravar dependências e sustentar a execução do plano comercial.",
-        "product_revenue_business_ops": "Estruturei dashboards diários com SQL, automatizei análises em Excel, organizei o pipeline de SDR e priorizei roadmap de produto para sustentar expansão e performance comercial."
+        "project_management": "Coordenei priorização de roadmap com o time de produto e destravei dependências entre áreas para sustentar a execução do plano comercial. Apoiei o desenvolvimento de lideranças ao estruturar processos e contratar a liderança da área de CS, desenhada por mim do zero.",
+        "product_revenue_business_ops": "Estruturei dashboards diários com SQL, automatizei análises em Excel e organizei o pipeline de SDR no CRM (Salesforce), aplicando a gestão de processos comerciais que sustenta a expansão e a performance."
       }
     },
     {
       "id": "trifil_expedicao",
       "company": "Scalina (Trifil)",
       "role": "Coordenador de Expedição",
-      "period": "jan/2007 — out/2007",
+      "period": "jan/2007 a out/2007",
       "order": 6,
       "focus_terms": [
         "armazém",
@@ -136,10 +136,32 @@
       }
     },
     {
+      "id": "trifil_materiais",
+      "company": "Scalina (Trifil)",
+      "role": "Coordenador de Planejamento de Materiais",
+      "period": "nov/2007 a dez/2008",
+      "order": 7,
+      "focus_terms": [
+        "compras",
+        "estoque",
+        "materiais",
+        "sourcing",
+        "supply chain"
+      ],
+      "scope_bullet": "Fui responsável pelo planejamento de materiais da companhia, com Strategic Sourcing em mais de 150K SKUs, política de estoque de segurança e definição das regras de alteração do plano de produção no período congelado.",
+      "result_bullet": "Reduzi o custo de compras em 27% e a falta de produtos no estoque em 40%, e melhorei o giro de estoque de 8 para 6 meses.",
+      "leverage": {
+        "default": "Implantei o Strategic Sourcing com negociação direta de fornecedores e análise de giro por item, usando indicadores de compras e de estoque para equilibrar disponibilidade, capital imobilizado e custo. Também conduzi o dimensionamento e o estudo de viabilidade econômica do projeto de aquisição de teares circulares automatizados, com priorização de investimento por retorno. Estruturei a política de estoque de segurança e as regras de ressuprimento que deram previsibilidade ao plano de produção.",
+        "operations": "Implantei o Strategic Sourcing com negociação direta de fornecedores e análise de giro por item, usando indicadores de compras e de estoque para equilibrar disponibilidade, capital imobilizado e custo. Também conduzi o dimensionamento e o estudo de viabilidade econômica do projeto de aquisição de teares circulares automatizados, com priorização de investimento por retorno. Estruturei a política de estoque de segurança e as regras de ressuprimento que deram previsibilidade ao plano de produção.",
+        "planning_sop_capacity": "Implantei o Strategic Sourcing com negociação direta de fornecedores e análise de giro por item, usando indicadores de compras e de estoque para equilibrar disponibilidade, capital imobilizado e custo. Também conduzi o dimensionamento e o estudo de viabilidade econômica do projeto de aquisição de teares circulares automatizados, com priorização de investimento por retorno. Estruturei a política de estoque de segurança e as regras de ressuprimento que deram previsibilidade ao plano de produção.",
+        "project_management": "Implantei o Strategic Sourcing com negociação direta de fornecedores e análise de giro por item, usando indicadores de compras e de estoque para equilibrar disponibilidade, capital imobilizado e custo. Também conduzi o dimensionamento e o estudo de viabilidade econômica do projeto de aquisição de teares circulares automatizados, com priorização de investimento por retorno. Estruturei a política de estoque de segurança e as regras de ressuprimento que deram previsibilidade ao plano de produção."
+      }
+    },
+    {
       "id": "trifil_sop",
       "company": "Scalina (Trifil)",
-      "role": "Coordenador de S&OP",
-      "period": "jan/2010 — set/2014",
+      "role": "Coordenador de S&OP e Planejamento de Produção",
+      "period": "jan/2010 a set/2014",
       "order": 7,
       "focus_terms": [
         "cenários",
@@ -149,7 +171,7 @@
         "s&op",
         "trade-offs"
       ],
-      "scope_bullet": "Fui responsável por criar a área de S&OP do zero, gerenciando 40K SKUs de produto acabado em duas marcas e todos os canais de distribuição com responsabilidade sobre OTIF, fill rate e Gestão de Estoques. Liderei a Gestão de Supply Chain integrada com planejamento de demanda, MRP, Strategic Sourcing e negociação com fornecedores.",
+      "scope_bullet": "Fui responsável por criar a área de S&OP do zero, gerenciando 40K SKUs de produto acabado em duas marcas e todos os canais de distribuição, com responsabilidade sobre OTIF, fill rate e gestão de estoques, sustentando os indicadores de qualidade do nível de serviço. Liderei a gestão de projetos da área, incluindo MRP corporativo, plano de produção e outsourcing nacional e internacional.",
       "result_bullet": "Reduzi R$8MM em Gastos Gerais de Fabricação (GGF) via otimização de energia, gás, manutenção e embalagens, mantendo a meta anual de R$154M com economia real de R$4,6M até agosto.",
       "leverage": {
         "default": "Desenvolvi um simulador em Excel/VBA para validar o MRP e antecipar cenários de S&OP — o que permitiu identificar onde havia spreite de custo em energia, gás e manutenção antes que o consumo efetivamente acontecesse e orientar a fabricação para otimizar cada item. Na gestão de contratos com fornecedores, liderei o Strategic Sourcing em mais de 150 mil SKUs com redução de 27% no custo de compras, e no planejamento logístico integrei demanda, capacidade produtiva e nível de serviço com indicadores de desempenho como OTIF e fill rate.",
@@ -161,7 +183,7 @@
       "id": "trifil_inteligencia_comercial",
       "company": "Scalina (Trifil)",
       "role": "Coordenador de Inteligência Comercial",
-      "period": "jan/2009 — dez/2009",
+      "period": "jan/2009 a dez/2009",
       "order": 7,
       "focus_terms": [
         "canais de vendas",
@@ -182,7 +204,7 @@
       "id": "sanofi_operador_producao",
       "company": "Sanofi-Aventis",
       "role": "Operador de Produção",
-      "period": "fev/1998 — jun/2000",
+      "period": "fev/1998 a jun/2000",
       "scope_bullet": "Atuei em produção farmacêutica, controles operacionais, validação de processos e documentação da área.",
       "result_bullet": "Escrevi mais de 180 POPs e fui efetivado em cinco meses por desempenho.",
       "focus_terms": [
@@ -199,7 +221,7 @@
       "id": "essencis_analista_negocios",
       "company": "Essencis",
       "role": "Analista de Negócios",
-      "period": "nov/2001 — abr/2002",
+      "period": "nov/2001 a abr/2002",
       "scope_bullet": "Avaliei projetos de expansão e aquisições, estruturando planos de negócios para decisão do conselho.",
       "result_bullet": "Aprovei 1 projeto de aquisição em estágio de engenharia com análise de viabilidade.",
       "focus_terms": [
@@ -208,17 +230,41 @@
         "viabilidade"
       ],
       "leverage": {
-        "default": "Usei DCF, VPL e payback para transformar alternativas de expansão em decisões comparáveis de valor."
+        "default": "Montei cenários com DCF, VPL e payback para transformar alternativas de expansão em decisões comparáveis de valor."
       },
       "order": 9
+    },
+    {
+      "id": "pierre_alexander_supervisor_producao",
+      "company": "Pierre Alexander",
+      "role": "Supervisor de Produção",
+      "period": "ago/2003 a jul/2005",
+      "order": 10,
+      "focus_terms": [
+        "almoxarifado",
+        "estoque",
+        "materiais",
+        "recebimento",
+        "fefo",
+        "erp",
+        "inventário"
+      ],
+      "scope_bullet": "Fui responsável pela supervisão de manipulação e pesagem com time de 10 pessoas e pela gestão do almoxarifado de matérias-primas, com recebimento, conferência de notas fiscais, endereçamento, segregação, FEFO e fracionamento para as ordens de fabricação.",
+      "result_bullet": "Reduzi o tempo de inventário em 1 dia com um sistema de controle em Excel, aumentei a produtividade da área de manipulação em 13% e reduzi perdas por contaminação cruzada e bacteriana em 20%.",
+      "leverage": {
+        "default": "Apliquei critério FEFO na movimentação e no controle de validade das matérias-primas, com endereçamento, segregação e condições de armazenagem para sustentar a qualidade da produção cosmética. Estruturei o controle de saldos, as requisições de compra e o inventário em planilha, e atuei como key-user na implantação do ERP Totvs Logix nos módulos de fichas de consumo, cadastro de itens e ordens de fabricação, conectando o almoxarifado ao planejamento da produção.",
+        "operations": "Apliquei critério FEFO na movimentação e no controle de validade das matérias-primas, com endereçamento, segregação e condições de armazenagem para sustentar a qualidade da produção cosmética. Estruturei o controle de saldos, as requisições de compra e o inventário em planilha, e atuei como key-user na implantação do ERP Totvs Logix nos módulos de fichas de consumo, cadastro de itens e ordens de fabricação, conectando o almoxarifado ao planejamento da produção.",
+        "planning_sop_capacity": "Apliquei critério FEFO na movimentação e no controle de validade das matérias-primas, com endereçamento, segregação e condições de armazenagem para sustentar a qualidade da produção cosmética. Estruturei o controle de saldos, as requisições de compra e o inventário em planilha, e atuei como key-user na implantação do ERP Totvs Logix nos módulos de fichas de consumo, cadastro de itens e ordens de fabricação, conectando o almoxarifado ao planejamento da produção.",
+        "project_management": "Apliquei critério FEFO na movimentação e no controle de validade das matérias-primas, com endereçamento, segregação e condições de armazenagem para sustentar a qualidade da produção cosmética. Estruturei o controle de saldos, as requisições de compra e o inventário em planilha, e atuei como key-user na implantação do ERP Totvs Logix nos módulos de fichas de consumo, cadastro de itens e ordens de fabricação, conectando o almoxarifado ao planejamento da produção."
+      }
     }
   ],
   "education": {
     "pt-BR": [
-      "MBA em Inteligência Artificial Aplicada a Negócios — FAAP (conclusão mai/2027)",
-      "MBA Corporate Strategy — BSP Business School São Paulo (2017)",
-      "Engenheiro Químico — Faculdades Oswaldo Cruz (2014)",
-      "Six Sigma Green Belt — Setec Consulting (2020)"
+      "MBA em Inteligência Artificial Aplicada a Negócios: FAAP (conclusão mai/2027)",
+      "MBA Corporate Strategy: BSP Business School São Paulo (2017)",
+      "Engenheiro Químico: Faculdades Oswaldo Cruz (2014)",
+      "Six Sigma Green Belt: Setec Consulting (2020)"
     ],
     "en": [
       "Postgraduate Certificate in Applied Artificial Intelligence for Business: FAAP (expected May 2027)",
@@ -243,7 +289,7 @@
       "wehandle_head_operacoes": [
         "Head of Operations",
         "Led Support, CX, and Back Office for a 30-person team, connecting service, product, and data to accelerate the company's digital transformation.",
-        "Implemented two platform migrations and human-centered AI automation to route high-volume first-tier contacts and free the team to handle complex cases.",
+        "Deployed two platform migrations and AI-driven Support to absorb first-level demand and free the team for complex cases while owning Customer Experience and Service Operations end to end.",
         "Reduced cost per contact from R$4.14 to R$3.61 (-13%), raised CSAT from 85% to 92%, cut handling time from 20 to 8 minutes, and generated a 15% gross-margin impact."
       ],
       "ifood_diretor_operacoes": [
@@ -277,7 +323,7 @@
         "Raised inventory accuracy from 85% to 98%, increased productivity by 35%, and reduced losses and scrap by 30%."
       ],
       "trifil_sop": [
-        "S&OP Coordinator",
+        "S&OP and Production Planning Coordinator",
         "Created the S&OP function from the ground up, managing 40K finished-goods SKUs across two brands and all distribution channels, with accountability for OTIF, fill rate, and safety stock.",
         "Built an Excel/VBA simulator to validate MRP and anticipate S&OP scenarios, identify cost overruns in energy, gas, and maintenance before consumption occurred, and guide manufacturing line-item optimization.",
         "Reduced R$8M in manufacturing overhead through energy, gas, maintenance, and packaging optimization while maintaining the R$154M annual target and delivering R$4.6M in realized savings by August."
@@ -287,6 +333,18 @@
         "Created the commercial intelligence function, supporting executive leadership with market information, sales channels, commissions, commercial opportunities, and pricing policy.",
         "Built Excel/VBA routines and normalized ERP data so the executive team could see daily margin and revenue by channel, enabling an inventory-allocation algorithm to direct the right product to the right channel at the right time.",
         "Reduced daily reporting time from four hours to 14 minutes and increased annual revenue from R$80M to R$120M through a margin- and revenue-based inventory-allocation algorithm."
+      ],
+      "trifil_materiais": [
+        "Materials Planning Coordinator",
+        "Managed company-wide materials planning and master production scheduling for 40K finished-goods SKUs across two brands and all distribution channels, owning the safety stock policy.",
+        "Implemented Strategic Sourcing with direct supplier negotiation and item-level turnover analysis, using purchasing and inventory indicators to balance availability, working capital and cost. Also led the sizing and economic feasibility study for acquiring automated circular knitting machines, prioritizing investment by return, and structured the safety stock policy and replenishment rules that gave the production plan predictability.",
+        "Cut purchasing costs by 27% and stock-outs by 40%, and improved inventory turnover from 8 to 6 months through Strategic Sourcing across 150K SKUs."
+      ],
+      "pierre_alexander_supervisor_producao": [
+        "Production Supervisor",
+        "Owned the weighing and mixing area with a 10-person team and the raw-material warehouse, including receiving, invoice checking, slotting, segregation, FEFO control, and fractioning for production orders.",
+        "Applied FEFO expiry control, stock segregation, and storage conditions to protect cosmetic production quality; structured stock balances, purchase requisitions, and cycle counting in a spreadsheet, and served as key user for the Totvs Logix ERP rollout across consumption records, item master data, and manufacturing orders.",
+        "Cut inventory cycle time by one day with an Excel control system, increased mixing-area productivity by 13%, and reduced cross-contamination and bacterial losses by 20%."
       ]
     }
   },
@@ -318,7 +376,7 @@
     },
     "en": {
       "opening": "Operations executive with 20+ years of experience in operations, commercial planning, and business intelligence.",
-      "template": "{opening} Track record of {first} and {second}."
+      "template": "{opening} Track record of {first}; {second}."
     }
   },
   "summary_fragments": {
@@ -328,11 +386,11 @@
         2
       ],
       "ifood_diretor_operacoes": [
-        "400 para 800 cidades",
+        "a cobertura logística de 400 para 800 cidades",
         2
       ],
       "ifood_head_operacoes": [
-        "R$70MM/ano em economia e redução de 60% dos cancelamentos no México",
+        "a operação do México com redução de 60% de cancelamentos",
         2
       ],
       "trifil_sop": [
@@ -349,6 +407,10 @@
       ],
       "renault_cs": [
         "conversão de leads de 24% para 46% com operação internalizada",
+        2
+      ],
+      "trifil_materiais": [
+        "redução de 27% no custo de compras e giro de estoque de 8 para 6 meses",
         2
       ]
     },
@@ -380,6 +442,10 @@
       "renault_cs": [
         "lead conversion growth from 24% to 46% through an in-house operation",
         2
+      ],
+      "trifil_materiais": [
+        "a 27% purchasing-cost reduction and inventory turnover improvement from 8 to 6 months",
+        2
       ]
     }
   },
@@ -390,10 +456,18 @@
     "renault_cs": "Renault do Brasil",
     "vivareal_planejamento_operacoes": "VivaReal",
     "trifil_expedicao": "Coordenador de Expedição",
-    "trifil_sop": "Coordenador de S&OP",
-    "trifil_inteligencia_comercial": "Coordenador de Inteligência Comercial"
+    "trifil_sop": "Coordenador de S&OP e Planejamento de Produção",
+    "trifil_inteligencia_comercial": "Coordenador de Inteligência Comercial",
+    "trifil_materiais": "Coordenador de Planejamento de Materiais",
+    "pierre_alexander_supervisor_producao": "Pierre Alexander"
   },
   "selectors": {
+    "foundational_experience_ids": [
+      "wehandle_head_operacoes",
+      "ifood_diretor_operacoes",
+      "ifood_head_operacoes",
+      "vivareal_planejamento_operacoes"
+    ],
     "fallback_experience_priority": [
       "ifood_diretor_operacoes",
       "ifood_head_operacoes",

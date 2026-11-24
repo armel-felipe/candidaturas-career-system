@@ -166,7 +166,7 @@ Regras de adaptacao:
 
 ### Passo 3-B - Revisao ortografica e linguagem final
 
-Antes de exibir o preview ao usuario, revisar o assunto e o corpo do email:
+Antes de criar o rascunho, revisar o assunto e o corpo do email:
 - corrigir acentuacao, ortografia, crase, concordancia e pontuacao em portugues do Brasil
 - transformar termos internos ou canonicos em linguagem natural de email
 - nao vazar chaves, nomes de campo, categorias tecnicas ou sinonimos canonicos do FIT_MAP
@@ -174,7 +174,7 @@ Antes de exibir o preview ao usuario, revisar o assunto e o corpo do email:
 - preservar o tom do template escolhido, sem linguagem de coach ou frases de efeito
 - garantir que o corpo final esteja pronto para ser enviado por uma pessoa real
 
-Executar a revisao objetiva antes do preview e antes do draft real:
+Executar a revisao objetiva antes de criar o rascunho e antes de qualquer envio:
 
 ```bash
 python scripts/review_email_text.py --subject "<assunto>" --body "<corpo>"
@@ -186,27 +186,30 @@ Se o corpo estiver em arquivo:
 python scripts/review_email_text.py --subject "<assunto>" --body-file "<arquivo_corpo.txt>"
 ```
 
-Se o script falhar, corrigir o texto e repetir. Nao exibir como aprovado, nem criar draft real,
+Se o script falhar, corrigir o texto e repetir. Nao criar o rascunho nem enviar
 enquanto `review_email_text.py` nao passar.
 
-### Passo 3-C - Gate obrigatorio de aprovacao textual
+### Passo 3-C - Rascunho como preview (sem aprovacao previa)
 
-Antes de criar qualquer draft real no Gmail:
-- exibir ao usuario destino, assunto, corpo completo ja revisado e anexos validados
-- informar que nenhum draft foi criado ainda
-- pedir aprovacao explicita para criar o draft
-- aceitar apenas respostas inequivocas como "aprovado", "pode criar", "gera o draft",
-  "crie o draft", "sim, pode gerar" ou equivalente
+O rascunho no Gmail e a superficie de revisao do usuario. Ordem operacional padrao:
+
+1. revisar o texto (Passo 3-B) e validar destino, assunto, corpo e anexos;
+2. criar o rascunho real no Gmail;
+3. informar ID/link do rascunho, destino, assunto e anexos;
+4. pedir apenas a decisao de envio.
+
+Nao pedir aprovacao no chat antes de criar o rascunho. Criar rascunho nao e envio e nao
+produz efeito externo irreversivel.
 
 Se o usuario pedir ajustes:
-- revisar o assunto/corpo/anexos
-- exibir nova versao completa
-- pedir aprovacao novamente
+- revisar assunto/corpo/anexos;
+- atualizar ou recriar o rascunho;
+- informar o novo ID/link e repetir a pergunta de envio.
 
-Nao executar `scripts/create_gmail_draft.py` sem `--dry-run` antes dessa aprovacao explicita.
+Criar um segundo rascunho com o mesmo conteudo quando ja existir um rascunho identico e
+desperdicio: preferir reutilizar o existente ou informar o anterior.
 
 ### Passo 4 - Criar draft com a integracao local do Gmail
-
 Usar os scripts locais do projeto:
 
 ```bash
@@ -246,14 +249,15 @@ Quando houver anexo, repetir `--attach` para cada arquivo:
 python scripts/create_gmail_draft.py --to "<email>" --subject "<assunto>" --body "<corpo>" --attach "<arquivo>"
 ```
 
-Antes de chamar a API, usar `--dry-run` quando precisar validar corpo e anexos sem criar draft:
+Antes de chamar a API, `--dry-run` e um passo interno opcional para validar corpo e anexos
+sem criar draft. Ele nao substitui a revisao textual e nao e gate de aprovacao do usuario:
 
 ```bash
 python scripts/create_gmail_draft.py --to "<email>" --subject "<assunto>" --body "<corpo>" --attach "<arquivo>" --dry-run
 ```
 
-Depois do preview aprovado pelo usuario, executar o mesmo comando sem `--dry-run` para criar o
-rascunho real.
+Depois da revisao, executar o comando sem `--dry-run` para criar o rascunho real. Nao pedir
+aprovacao no chat para criar o rascunho.
 
 Se a autenticacao ainda nao tiver sido feita:
 - informar que falta executar `npm run gmail:auth`
@@ -261,9 +265,10 @@ Se a autenticacao ainda nao tiver sido feita:
 - entregar o email pronto e marcar o status como `rascunho preparado, autenticacao Gmail pendente`
 
 Quando a autenticacao existir:
-- criar apenas um rascunho
+- criar o rascunho por padrao, sem aprovacao previa no chat
+- informar ID/link do rascunho e pedir apenas a decisao de envio
 - nunca enviar automaticamente
-- so disparar o envio se o usuario pedir isso de forma explicita em uma etapa posterior
+- so disparar o envio se o usuario pedir isso de forma explicita
 - anexar apenas arquivos previamente validados
 
 ### Passo 5 - Responder com status operacional
@@ -275,20 +280,21 @@ Email preparado
 Destino: <email>
 Assunto: <assunto>
 Anexos: <lista ou "nenhum">
-Status: <draft criado / rascunho preparado, autenticacao Gmail pendente>
+Rascunho: <id e link do Gmail>
+Status: <rascunho criado / rascunho preparado, autenticacao Gmail pendente>
 ```
 
-Depois mostrar o corpo completo do email.
+Depois mostrar um resumo curto do corpo e terminar perguntando apenas se deve enviar.
 
 ## Regras Criticas
 
 - Nunca enviar automaticamente por padrao.
-- Nunca criar draft real antes de exibir preview completo e receber aprovacao explicita do usuario.
+- Nunca esperar aprovacao no chat para criar o rascunho; criar o rascunho e a forma padrao de o usuario revisar.
 - Nunca afirmar que um draft foi criado sem sucesso real de `scripts/create_gmail_draft.py`.
 - Nunca perguntar email de envio/remetente; usar a conta Gmail autenticada.
 - Nunca assumir o endereco de email destinatario se ele nao estiver no pedido.
 - Nunca entregar corpo de email com termos internos, chaves canonicas, labels de FIT_MAP ou texto sem revisao ortografica.
-- Nunca pular `scripts/review_email_text.py` antes do preview e antes do draft real.
+- Nunca pular `scripts/review_email_text.py` antes do rascunho e antes de qualquer envio.
 - Nunca prometer anexo que nao foi localizado.
 - Quando houver mais de um anexo, listar todos de forma explicita.
 - Se o usuario pedir apenas o envio de um arquivo sem texto adicional, usar um corpo curto e funcional.
@@ -302,14 +308,15 @@ Entrada obrigatoria:
 - usar somente anexos existentes e comandos permitidos no request
 
 Saida obrigatoria:
-- gerar preview completo de destino, assunto, corpo e anexos
 - rodar `python3 scripts/review_email_text.py --subject "<assunto>" --body "<corpo>"`
-- criar draft real somente apos aprovacao explicita do usuario
+- produzir preview completo de destino, assunto, corpo e anexos
+- neste modo, a criacao do rascunho continua sujeita a aprovacao persistida do supervisor
+  (`harness.approvals`); a politica de rascunho-direto vale para a sessao direta do agente
 
 Proibido neste modo:
 - enviar email automaticamente
 - perguntar email remetente
-- criar draft real sem preview aprovado
+- violar a aprovacao persistida do supervisor
 - criar scripts temporarios na raiz
 
 ## Exemplos de Gatilho

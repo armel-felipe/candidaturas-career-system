@@ -93,7 +93,7 @@ Fonte: `autoconhecimento.md:linhas 128-175`
 > * Fui responsável pela implantação dos módulos de expedição, planejamento do ERP LN
 > * Gerente do Projeto Entrega Certa: indicadores chave OTIF (ex-works), acurácia da previsão de vendas, acurácia da produção, giro do estoque de EPA e produtividade da expedição
 
-**Coordenador de S&OP (jan/2010 a set/2014):**
+**Coordenador de S&OP e Planejamento de Produção (jan/2010 a set/2014):**
 > * Criei a área de S&OP do zero e sustentei os ritos e operações por 4 anos
 > * Gerenciava 40K SKUs de produto acabado em duas marcas, todos os canais
 > * Gerente do projeto GGF 2014: economia real de R$ 4,6M em relação à meta e redução de R$ 8,6M vs mesmo período 2013
@@ -157,7 +157,7 @@ Cada história deve incluir `(Fonte: autoconhecimento.md:linhas X-Y)` no final. 
 | Scalina/Trifil — Coord. Expedição | 134-145 |
 | Scalina/Trifil — Coord. Materiais | 146-152 |
 | Scalina/Trifil — Coord. Inteligência Comercial | 153-162 |
-| Scalina/Trifil — Coord. S&OP | 163-175 |
+| Scalina/Trifil — Coord. S&OP e Planejamento de Produção | 163-175 |
 | VivaReal — Gerente | 177-195 |
 | Renault — Gerente CS | 197-208 |
 | WeHandle — Head | 254-274 |

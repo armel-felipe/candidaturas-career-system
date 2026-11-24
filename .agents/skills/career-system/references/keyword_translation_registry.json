@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "last_curated": "2026-05-12",
+  "last_curated": "2026-10-26",
   "policy": {
     "pt_cv_default": "Preferir português do Brasil com uso coloquial de mercado; manter em inglês apenas termos consagrados, nomes de frameworks e casos em que a string exata em inglês seja realmente valiosa.",
     "en_cv_default": "Preferir keyword canônica em inglês.",
@@ -202,6 +202,16 @@
       "accepted_variants": [],
       "usage_notes": ""
     },
+    "cross_functional_collaboration": {
+      "canonical_keyword": "Cross-functional Collaboration",
+      "pt_br_preferred": "colaboração multifuncional",
+      "pt_br_alternatives": [
+        "colaboração entre áreas",
+        "coordenação entre áreas"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, usar 'colaboração multifuncional' ou 'colaboração entre áreas' quando houver evidência de articulação entre áreas."
+    },
     "csat_cliente": {
       "canonical_keyword": "CSAT / Satisfação do Cliente",
       "pt_br_preferred": "CSAT",
@@ -402,7 +412,9 @@
       "pt_br_preferred": "gestão de frota",
       "pt_br_alternatives": [
         "planejamento de frota",
-        "gestão da frota"
+        "gestão da frota",
+        "gestão de capacidade da frota",
+        "disponibilidade de frota"
       ],
       "accepted_variants": [],
       "usage_notes": "Usar quando a evidência envolver frota, capacity planning ou indisponibilidade de frota."
@@ -499,7 +511,8 @@
       "pt_br_alternatives": [],
       "accepted_variants": [
         "OPEX budget",
-        "budget allocation"
+        "budget allocation",
+        "P&L"
       ],
       "usage_notes": "Em EN CV: 'managed a R$300MM/year OPEX budget' cobre P&L management."
     },
@@ -796,9 +809,21 @@
     "operational_excellence": {
       "canonical_keyword": "Operational Excellence",
       "pt_br_preferred": "excelência operacional",
-      "pt_br_alternatives": [],
+      "pt_br_alternatives": [
+        "eficiência operacional"
+      ],
       "accepted_variants": [],
       "usage_notes": ""
+    },
+    "operational_planning": {
+      "canonical_keyword": "Operational Planning",
+      "pt_br_preferred": "planejamento operacional",
+      "pt_br_alternatives": [
+        "planejamento de operações",
+        "planejamento integrado"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, usar 'planejamento operacional' ou 'planejamento de operações' quando a evidência envolver desdobramento de cenários e execução."
     },
     "operational_kpis": {
       "canonical_keyword": "Operational KPIs",
@@ -806,7 +831,8 @@
       "pt_br_alternatives": [
         "indicadores operacionais",
         "gestão de indicadores operacionais",
-        "KPIs operacionais"
+        "KPIs operacionais",
+        "indicadores de performance"
       ],
       "accepted_variants": [],
       "usage_notes": "Em CV PT-BR, KPIs é termo natural; evitar 'Operational KPIs' em inglês."
@@ -830,6 +856,16 @@
       ],
       "accepted_variants": [],
       "usage_notes": "Em CV PT-BR, usar 'planejamento de operações' ou 'planejamento operacional'."
+    },
+    "resource_optimization": {
+      "canonical_keyword": "Resource Optimization",
+      "pt_br_preferred": "otimização de recursos",
+      "pt_br_alternatives": [
+        "uso eficiente de recursos",
+        "alocação eficiente de recursos"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, usar quando a evidência demonstrar alocação de frota, capacidade, orçamento ou outros recursos operacionais."
     },
     "order_management": {
       "canonical_keyword": "Order Management",
@@ -1049,10 +1085,14 @@
     },
     "s&op_executive": {
       "canonical_keyword": "S&OP Executive",
+      "en_cv_preferred": "executive S&OP cadence",
       "pt_br_preferred": "S&OP executivo",
       "pt_br_alternatives": [],
-      "accepted_variants": [],
-      "usage_notes": "Em CV PT-BR, 'S&OP executivo' cobre o termo canônico em inglês."
+      "accepted_variants": [
+        "executive S&OP cadence",
+        "monthly executive S&OP"
+      ],
+      "usage_notes": "Em CV PT-BR, 'S&OP executivo' cobre o termo canônico em inglês. Em CV EN, 'executive S&OP cadence' cobre 'S&OP Executive': a cadência executiva mensal de S&OP é a mesma competência escrita com a colocação natural do mercado anglófono."
     },
     "sales_compensation_variable_pay": {
       "canonical_keyword": "Sales Compensation & Variable Pay",
@@ -1139,9 +1179,14 @@
       "accepted_variants": [
         "SLA",
         "nível de serviço",
-        "nível de serviço (SLA)"
+        "nível de serviço (SLA)",
+        "Service Level"
       ],
-      "usage_notes": "Em CV PT-BR, SLA é termo natural. 'Nível de serviço' em português cobre Service Level."
+      "usage_notes": "Em CV PT-BR, SLA e 'nível de serviço' cobrem Service Level e SLA. Aliases em inglês aceitos para matching ATS quando o CV usa o equivalente PT-BR.",
+      "aliases": [
+        "Service Level",
+        "Service Level Agreement"
+      ]
     },
     "sop_integrated_planning": {
       "canonical_keyword": "S&OP / Integrated Planning",
@@ -1572,6 +1617,308 @@
       ],
       "accepted_variants": [],
       "usage_notes": "Em CV PT-BR, 'operações de atendimento' é o equivalente natural."
+    },
+    "artificial_intelligence_in_operations": {
+      "canonical_keyword": "Artificial Intelligence in Operations",
+      "pt_br_preferred": "inteligência artificial aplicada à operação",
+      "pt_br_alternatives": [
+        "IA aplicada à operação",
+        "inteligência artificial na operação"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'IA aplicada à operação' cobre IA em processos operacionais quando sustentado pela evidência."
+    },
+    "automation_with_ai": {
+      "canonical_keyword": "Automation with AI",
+      "pt_br_preferred": "automação com inteligência artificial",
+      "pt_br_alternatives": [
+        "automação com IA",
+        "automação inteligente"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'automação com IA' cobre automação baseada em inteligência artificial."
+    },
+    "kpi_definition_and_tracking": {
+      "canonical_keyword": "KPI Definition and Tracking",
+      "pt_br_preferred": "definição e acompanhamento de KPIs",
+      "pt_br_alternatives": [
+        "KPIs",
+        "indicadores"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'definição e acompanhamento de KPIs' cobre o termo canônico."
+    },
+    "executive_leadership": {
+      "canonical_keyword": "Executive Leadership",
+      "pt_br_preferred": "liderança executiva",
+      "pt_br_alternatives": [
+        "liderança de grandes times",
+        "liderança sênior"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'liderança executiva' cobre o termo canônico."
+    },
+    "vendor_and_partner_management": {
+      "canonical_keyword": "Vendor and Partner Management",
+      "pt_br_preferred": "gestão de parceiros e fornecedores",
+      "pt_br_alternatives": [
+        "gestão de fornecedores",
+        "gestão de parceiros"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'gestão de parceiros e fornecedores' cobre o termo canônico."
+    },
+    "data-driven strategy": {
+      "canonical_keyword": "Data-Driven Strategy",
+      "pt_br_preferred": "abordagem data-driven",
+      "pt_br_alternatives": [
+        "data-driven",
+        "orientado a dados",
+        "baseado em dados"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, abordagem data-driven, orientado a dados ou baseado em dados cobrem Data-Driven Strategy quando sustentado por evidência de modelagem de dados, SQL, dashboards ou indicadores."
+    },
+    "executive presentations": {
+      "canonical_keyword": "Executive Presentations",
+      "pt_br_preferred": "apresentações executivas",
+      "pt_br_alternatives": [
+        "apresentações para C-level",
+        "apresentações executivas para C-level"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, apresentações executivas ou apresentações para C-level cobrem Executive Presentations quando sustentado por evidência de interface com diretoria ou C-level."
+    },
+    "storytelling": {
+      "canonical_keyword": "Storytelling",
+      "pt_br_preferred": "storytelling",
+      "pt_br_alternatives": [
+        "narrativa estratégica",
+        "storytelling de cenários",
+        "construção de narrativas"
+      ],
+      "accepted_variants": [
+        "storytelling"
+      ],
+      "usage_notes": "Em CV PT-BR, storytelling ou narrativa estratégica cobrem Storytelling quando sustentado por evidência de construção de narrativas a partir de dados ou cenários para decisão."
+    },
+    "team development": {
+      "canonical_keyword": "Team Development",
+      "pt_br_preferred": "desenvolvimento de equipes",
+      "pt_br_alternatives": [
+        "team development",
+        "crescimento de talentos",
+        "desenvolvimento de lideranças"
+      ],
+      "accepted_variants": [
+        "team development"
+      ],
+      "usage_notes": "Em CV PT-BR, desenvolvimento de equipes ou team development cobrem Team Development quando sustentado por evidência de gestão de equipes multidisciplinares ou crescimento de talentos."
+    },
+    "operational governance": {
+      "canonical_keyword": "Operational Governance",
+      "pt_br_preferred": "governança operacional",
+      "pt_br_alternatives": [
+        "operational governance",
+        "governança de processos e rituais"
+      ],
+      "accepted_variants": [
+        "operational governance"
+      ],
+      "usage_notes": "Em CV PT-BR, governança operacional ou governance de processos cobrem Operational Governance quando sustentado por evidência de estruturação de rituais, KPIs e governança de processo."
+    },
+    "lean_manufacturing": {
+      "canonical_keyword": "Lean Manufacturing",
+      "pt_br_preferred": "Lean",
+      "pt_br_alternatives": [
+        "princípios Lean",
+        "manufatura enxuta",
+        "melhoria contínua industrial",
+        "melhoria contínua",
+        "pensamento enxuto"
+      ],
+      "accepted_variants": [
+        "Lean",
+        "lean",
+        "manufatura enxuta",
+        "lean manufacturing"
+      ],
+      "usage_notes": "Em CV PT-BR, 'princípios Lean' e 'manufatura enxuta' cobrem Lean Manufacturing. 'melhoria contínua' também cobre quando sustentada por evidência industrial/produção (ex.: melhoria contínua, PDCA e Six Sigma em ambiente fabril)."
+    },
+    "stock accuracy": {
+      "canonical_keyword": "Stock Accuracy",
+      "pt_br_preferred": "acurácia de estoque",
+      "pt_br_alternatives": [
+        "stock accuracy",
+        "precisão de estoque"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'acurácia de estoque' cobre Stock Accuracy"
+    },
+    "b2b and b2c operations": {
+      "canonical_keyword": "B2B and B2C Operations",
+      "pt_br_preferred": "operações B2B e B2C",
+      "pt_br_alternatives": [
+        "operações B2B/B2C",
+        "operações B2B and B2C"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'operações B2B e B2C' cobre B2B and B2C Operations"
+    },
+    "logistics sla management": {
+      "canonical_keyword": "Logistics SLA Management",
+      "pt_br_preferred": "gestão de SLAs logísticos",
+      "pt_br_alternatives": [
+        "logistics SLA management",
+        "gestão de nível de serviço logístico"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'gestão de SLAs logísticos' cobre Logistics SLA Management"
+    },
+    "3pl and logistics partner management": {
+      "canonical_keyword": "3PL and Logistics Partner Management",
+      "pt_br_preferred": "gestão de parceiros e operadores logísticos",
+      "pt_br_alternatives": [
+        "3PL and logistics partner management",
+        "gestão de 3PL"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'gestão de parceiros e operadores logísticos' cobre 3PL and Logistics Partner Management"
+    },
+    "kpi and metrics management": {
+      "canonical_keyword": "KPI and Metrics Management",
+      "pt_br_preferred": "KPI and metrics management",
+      "pt_br_alternatives": [
+        "kpi and metrics management",
+        "gestão de KPIs e métricas"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'KPI and metrics management' pode aparecer em inglês ou como 'gestão de KPIs e métricas'"
+    },
+    "Business Case Development": {
+      "canonical_keyword": "Business Case Development",
+      "pt_br_preferred": "business case",
+      "pt_br_alternatives": [
+        "business cases",
+        "elaboração de business cases",
+        "construção de business case",
+        "business cases com DCF/VPL/Payback"
+      ]
+    },
+    "Strategic Consulting": {
+      "canonical_keyword": "Strategic Consulting",
+      "pt_br_preferred": "consultoria estratégica",
+      "pt_br_alternatives": [
+        "consultor interno",
+        "consultoria interna",
+        "atuação como consultor interno",
+        "consultoria estratégica interna"
+      ]
+    },
+    "compensation_design": {
+      "canonical_keyword": "Compensation Design",
+      "pt_br_preferred": "desenho de compensação",
+      "pt_br_alternatives": [
+        "desenho de compensações",
+        "design de compensação"
+      ],
+      "accepted_variants": [
+        "compensation design",
+        "compensation design and quota",
+        "compensation framework"
+      ],
+      "usage_notes": "Termo canônico para CV em inglês. Coberto por \"designed compensation\" ou \"compensation frameworks\"."
+    },
+    "deal_desk": {
+      "canonical_keyword": "Deal Desk",
+      "pt_br_preferred": "mesa de negociações",
+      "pt_br_alternatives": [
+        "processos de deal desk",
+        "pricing e negociação"
+      ],
+      "accepted_variants": [
+        "deal desk",
+        "deal-desk",
+        "deal desk processes"
+      ],
+      "usage_notes": "Termo canônico para CV em inglês. Coberto por \"deal-desk processes\" ou \"deal desk\"."
+    },
+    "service_governance": {
+      "canonical_keyword": "Service Governance",
+      "pt_br_preferred": "governança de serviços",
+      "pt_br_alternatives": [
+        "governança operacional",
+        "governança",
+        "SLA",
+        "indicadores de qualidade"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'governança' cobre Service Governance."
+    },
+    "leadership": {
+      "canonical_keyword": "Leadership",
+      "pt_br_preferred": "liderança",
+      "pt_br_alternatives": [
+        "liderando",
+        "liderar equipes",
+        "gestão de pessoas",
+        "liderando 240 pessoas"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'liderança' e 'liderando' cobrem Leadership."
+    },
+    "cold_chain_management": {
+      "canonical_keyword": "Cold Chain Management",
+      "pt_br_preferred": "gestão de cadeia de frio",
+      "pt_br_alternatives": [
+        "cadeia de frio",
+        "refrigeração",
+        "controle térmico"
+      ],
+      "accepted_variants": [
+        "cold chain",
+        "cold chain management"
+      ],
+      "usage_notes": "Em CV PT-BR, \"cadeia de frio\", \"cold chain\" ou \"gestão de cadeia de frio\" cobrem Cold Chain Management quando sustentados por evidência de operação com produtos perecíveis/congelados."
+    },
+    "distribution_management": {
+      "canonical_keyword": "Distribution Management",
+      "pt_br_preferred": "gestão de distribuição",
+      "pt_br_alternatives": [
+        "gestão distributiva",
+        "gestão de rede de distribuição"
+      ],
+      "accepted_variants": [
+        "distribution management",
+        "gestão de distribuição",
+        "rede de distribuição",
+        "canais de distribuição"
+      ],
+      "usage_notes": "Em CV PT-BR, \"gestão de distribuição\" ou \"rede de distribuição\" cobrem Distribution Management quando sustentados por evidência de cobertura, roteirização ou fulfillment."
+    },
+    "logistics_strategy": {
+      "canonical_keyword": "Logistics Strategy",
+      "pt_br_preferred": "estratégia logística",
+      "pt_br_alternatives": [
+        "estratégia logística corporativa",
+        "estratégia de rede logística"
+      ],
+      "accepted_variants": [
+        "logistics strategy",
+        "estratégia logística",
+        "estratégia logística corporativa"
+      ],
+      "usage_notes": "Em CV PT-BR, \"estratégia logística\" ou \"estratégia logística corporativa\" cobrem Logistics Strategy quando sustentados por evidência de planejamento de rede, expansão geográfica ou decisão de infraestrutura."
+    },
+    "quality_governance": {
+      "canonical_keyword": "Quality Governance",
+      "pt_br_preferred": "governança da qualidade",
+      "pt_br_alternatives": [
+        "governança de qualidade",
+        "gestão da qualidade"
+      ],
+      "accepted_variants": [],
+      "usage_notes": "Em CV PT-BR, 'governança da qualidade' ou 'governança de qualidade' cobrem Quality Governance."
     }
   },
   "estruturacao_operacoes": {

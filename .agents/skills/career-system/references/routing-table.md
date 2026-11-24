@@ -13,7 +13,8 @@ Fonte canônica: `AGENTS.md` na raiz do projeto. Mantenha sincronizada com a tab
 | "Avalie a vaga em <URL>" / "analise a postagem" com URL `linkedin.com/feed/update/...`, `linkedin.com/posts/...` ou `linkedin.com/pulse/...` | `intake-orchestrator` → `career-fit-analysis` |
 | Gerar CV / currículo / adaptar CV | `intake-orchestrator` (se vaga não ativa) → `career-fit-analysis` → `cv-generator` |
 | CV geral / currículo geral / CV para sites de emprego / LinkedIn para busca ativa / competências gerais | `general-cv-optimizer` |
-| Pitch / FERAS / "me fale sobre você" / resumo Gupy | `career-fit-analysis` → `feras-pitch` |
+| Pitch / FERAS / "me fale sobre você" / "Sobre" do LinkedIn | `career-fit-analysis` → `feras-pitch` |
+| Apresentação Gupy / resumo Gupy / "Sobre você" no portal / pergunta comportamental do Gupy | `career-fit-analysis` → `apresentacao-gupy` |
 | Carta de apresentação / cover letter | `career-fit-analysis` → `cover-letter` |
 | Habilidades Mercado Livre / habilidades Gupy / resumo ATS / aplicar pelo sistema | `career-fit-analysis` → `habilidades-chave` |
 | Mensagem LinkedIn / networking / contato recrutador | `networking-message` |
@@ -36,11 +37,12 @@ Fonte canônica: `AGENTS.md` na raiz do projeto. Mantenha sincronizada com a tab
 
 Skills operacionais roteadas pelo sistema:
 
+- `apresentacao-gupy` — apresentação e perguntas comportamentais do Gupy
 - `application-keyword-table` — tabela de keywords por aplicação
 - `career-fit-analysis` — análise de aderência, FIT_MAP, nota
 - `cover-letter` — carta de apresentação
 - `cv-generator` — CV orientado por vaga
-- `feras-pitch` — pitch FERAS / resumo Gupy
+- `feras-pitch` — pitch FERAS / "Sobre" do LinkedIn
 - `general-cv-optimizer` — CV geral / LinkedIn
 - `habilidades-chave` — habilidades Gupy / Mercado Livre / ATS
 - `intake-orchestrator` — intake de vaga (ponto de entrada obrigatório)

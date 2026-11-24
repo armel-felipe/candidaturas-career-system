@@ -91,7 +91,9 @@ Sempre interpretar a construção de CV como `sem consolidar`, mesmo que o usuá
 5. Trifil — escolher cargo específico aderente ao foco, sem consolidar
 
 ### CV customizado (4–8 experiências)
-Selecionar entre 4 e 8 experiências separadas que maximizem aderência às competências da vaga específica. **Antes de gerar, apresentar a seleção proposta e justificar cada escolha. Aguardar confirmação antes de gerar.** Se o usuário pedir versão reduzida abaixo de 4 experiências, cortar por aderência sem juntar cargos.
+O bloco fundamental é a experiência mais recente, WeHandle, iFood Diretor, iFood Head e VivaReal, com deduplicação. Hoje isso produz quatro experiências porque WeHandle também é a mais recente; uma experiência futura mais recente entra sem remover WeHandle. Renault e demais experiências fora do bloco fundamental só entram quando forem diretamente sustentadas pelo FIT_MAP.
+
+Após o bloco fundamental, selecionar experiências relevantes e, quando houver uma âncora relevante mais antiga, preencher cronologicamente os gaps até ela. Gaps superiores a 24 meses têm prioridade; ao comprimir para oito, aceitar gap residual de até 24 meses e remover primeiro pontes opcionais e experiências menos relevantes. Ganho claro de narrativa e progressão pode superar aderência ligeiramente maior, sem autorizar experiências antigas sem relação defensável. **Antes de gerar, apresentar a seleção proposta e justificar cada escolha. Aguardar confirmação antes de gerar.** Se o usuário pedir versão reduzida abaixo de 4 experiências, cortar por aderência sem juntar cargos ou remover o bloco protegido sem instrução explícita.
 
 ### Ordem de exibição por posicionamento
 

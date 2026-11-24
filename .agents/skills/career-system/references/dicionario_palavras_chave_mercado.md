@@ -43,12 +43,12 @@
 
 | Termo da vaga | Evidência na base | Frase pronta para o CV |
 |---|---|---|
-| S&OP | iFood — Diretor / Trifil — Coord. S&OP | "Liderei S&OP executivo mensal consolidando demanda, supply, custo e cenários para C-level" |
+| S&OP | iFood — Diretor / Trifil — Coord. S&OP e Planejamento de Produção | "Liderei S&OP executivo mensal consolidando demanda, supply, custo e cenários para C-level" |
 | planejamento integrado | iFood — Diretor | "Conectei marketing, promoções, clima, frota e operação em processo único de planejamento" |
-| MRP | Trifil — Coord. S&OP | "Responsável pelo MRP corporativo e análise de capacidade de produção" |
-| MPS / planejamento mestre | Trifil — Coord. S&OP e Materiais | "Planejador mestre da companhia definindo planos de produção e período congelado" |
+| MRP | Trifil — Coord. S&OP e Planejamento de Produção | "Responsável pelo MRP corporativo e análise de capacidade de produção" |
+| MPS / planejamento mestre | Trifil — Coord. S&OP/Planejamento de Produção + Materiais | "Planejador mestre da companhia definindo planos de produção e período congelado" |
 | strategic sourcing | Trifil — Coord. Materiais | "Implantei Strategic Sourcing em 150K+ SKUs: -27% custo de compras, -40% falta de estoque" |
-| safety stock / estoque de segurança | Trifil — Coord. S&OP | "Defini política de safety stock balanceando entrega e liquidez financeira" |
+| safety stock / estoque de segurança | Trifil — Coord. S&OP e Planejamento de Produção | "Defini política de safety stock balanceando entrega e liquidez financeira" |
 | giro de estoque | Trifil — Coord. Materiais | "Melhorei giro de estoque de 8 para 6 meses" |
 | gestão de portfólio de SKUs | Trifil — S&OP | "Gerenciei 40K SKUs em duas marcas e todos os canais de distribuição" |
 | previsão de demanda | Trifil — S&OP | "Acurácia de previsão de vendas como KPI central do S&OP" |

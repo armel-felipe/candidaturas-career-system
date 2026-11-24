@@ -333,3 +333,11 @@
  * Minha familia merece independencia financeira
  * Tempo de qualidade 
  * Fazer uma viagem internacional para EUA e Europa
+
+## Como eu desenvolvo pessoas (gestão de time e feedback)
+ * Feedback faz parte da cadência, não é evento anual: conversas de performance em ritmo fixo, para ninguém ser surpreendido em avaliação formal.
+ * Conduzo 1-1 recorrentes com foco em desenvolvimento, não em status de tarefas.
+ * Uso a técnica Situação-Comportamento-Impacto (SBI): nomeio a situação, o comportamento observado e o impacto gerado, sempre ancorado em indicador e plano de ação.
+ * A partir do 1-1 e do feedback, construo plano de desenvolvimento com horizontes de curto, médio e longo prazo para cada pessoa.
+ * Lidero líderes e evito microgestão: dou padrão claro, feedback direto e empurro a decisão para quem está mais perto do problema.
+ * Formação complementar que sustenta essa prática: Formação em Coaching com PNL (100h, Inexh, 2011) e ILEad Liderança para Líder de Líderes (FDC, 2021).

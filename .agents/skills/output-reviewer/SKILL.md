@@ -80,7 +80,7 @@ Também quando acionada manualmente pelo usuário.
 - [ ] Inglês: "Avançado" — nunca "Fluente"
 - [ ] BSP em português: "MBA Corporate Strategy: BSP Business School São Paulo"
 - [ ] BSP em inglês: "Specialization Certificate in Corporate Strategies: BSP Business School São Paulo"
-- [ ] Em CV `_en`, os títulos de cargo das experiências também estão em inglês visível; não aprovar `_en` com headings como `Head de Operações`, `Diretor de Operações` ou `Coordenador de S&OP`
+- [ ] Em CV `_en`, os títulos de cargo das experiências também estão em inglês visível; não aprovar `_en` com headings como `Head de Operações`, `Diretor de Operações` ou `Coordenador de S&OP e Planejamento de Produção`
 
 **Tom — regra central:**
 - [ ] Nenhuma frase de efeito ou autoproclamação ("sou o que transforma", "conecto planejamento, execução e resultado")

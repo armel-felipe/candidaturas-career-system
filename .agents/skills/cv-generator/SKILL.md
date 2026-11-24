@@ -81,25 +81,30 @@ Antes de escrever, consulte `perfil_restricoes.md` e `autoconhecimento.md`; núm
 datas, cargos, empresas e resultados devem ser defensáveis. Nunca invente dados,
 P&L total, ferramentas, certificações ou experiências.
 
-Selecione a persona e 4–8 experiências com base em `dor_central` e
-`historias_selecionadas` do FIT_MAP. Preserve sempre ordem cronológica inversa. Nunca
-consolide cargos, promoções, fases ou escopos: iFood Head e iFood Diretor, e cargos
-distintos da Trifil, são entradas separadas.
+Selecione a persona e entre 4 e 8 experiências canônicas, sempre em ordem
+cronológica inversa e sem consolidar cargos, promoções, fases ou escopos. O bloco
+fundamental é composto pela experiência mais recente, WeHandle, iFood Diretor,
+iFood Head e VivaReal, com deduplicação. Hoje ele resulta em quatro entradas porque
+WeHandle também é a experiência mais recente; se surgir uma experiência posterior,
+ela entra e WeHandle permanece protegida.
 
-Quando as histórias e os alvos diretos não completarem a seleção, ranqueie as
-experiências restantes pela aderência entre `focus_terms` e as top 8 keywords da
-vaga; use recência como desempate. A lista `fallback_experience_priority` só pode
-ser o último desempate determinístico. Nunca promover automaticamente um cargo
-específico, como Coordenador de Expedição, para a quinta experiência de uma vaga
-não relacionada.
+Renault e qualquer outra experiência fora do bloco fundamental só entram quando
+forem diretamente sustentadas pelo FIT_MAP, por `experiencia_alvo`,
+`historias_selecionadas`, posicionamento ou keywords associadas. Não force uma
+quinta experiência sem aderência ou função temporal.
 
-Depois da seleção por aderência, faça obrigatoriamente uma checagem de continuidade
-profissional. Se houver espaço até o limite de 8 e existir uma lacuna superior a 36
-meses entre experiências selecionadas, inclua a experiência canônica que melhor
-cobre esse intervalo, priorizando a cobertura temporal sobre o último desempate de
-recência. Recalcule as lacunas após cada inclusão. Não invente cobertura e não
-remova uma experiência aderente para abrir espaço; se não houver experiência
-canônica que cubra a lacuna, preserve o gap de forma factual.
+Depois de preservar o bloco fundamental, selecione as experiências adicionais por
+aderência. Se houver uma âncora relevante mais antiga, percorra cronologicamente o
+intervalo até ela e inclua experiências canônicas que preencham gaps, mesmo com
+aderência secundária. Gaps superiores a 24 meses devem ser tratados como prioridade;
+na compressão para o limite de 8, um gap residual de até 24 meses é aceitável.
+
+Quando houver mais de oito candidatas, preserve o bloco fundamental e remova
+primeiro experiências antigas sem aderência direta, pontes que cubram gaps de até
+24 meses e entradas redundantes. Uma experiência com ganho claro de narrativa,
+progressão de escopo, liderança ou variedade de resultados pode superar uma
+experiência apenas ligeiramente mais aderente, mas nunca justificar uma experiência
+antiga sem relação defensável com o FIT_MAP.
 
 No modo conciso (padrão), use exatamente 3 bullets por experiência:
 
@@ -196,6 +201,18 @@ npm run cv:deliver -- --application-id "<application_id>" --artifact outputs/<no
 Só declare entrega remota com relatório `status=delivered`. Limpe os intermediários
 em `outputs/_tmp/` somente depois de validação, ATS e revisão aprovados. A resposta
 final deve registrar ajustes narrativos, keywords cobertas, gaps e comandos executados.
+
+Regra de nome remoto travado (`v2`): quando o nome canônico já existir no destino e o
+OneDrive recusar o upload com `nameAlreadyExists ... currently being uploaded`, manter
+o artefato local canônico e entregar com um basename remoto alternativo versionado,
+sem renomear o artefato local nem reescrever o registry:
+
+```bash
+npm run cv:deliver -- --application-id "<application_id>" --artifact outputs/<nome>.docx --delivery-filename <nome>_v2.docx
+```
+
+Salvar também uma cópia `_v2` do DOCX em `outputs/` para rastreabilidade e só declarar
+entrega com `delivery_status=delivered` apontando para o basename `_v2`.
 
 ## Proibições críticas
 

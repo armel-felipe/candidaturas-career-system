@@ -1,11 +1,14 @@
 ---
 name: feras-pitch
 description: >
-  Gera o pitch FERAS de Felipe Armel — narrativa em primeira pessoa para pitch oral (~2min),
-  resumo de CV/Gupy (500–600 chars) ou seção "Sobre" do LinkedIn.
-  Use esta skill SEMPRE que o usuário pedir: "gera o FERAS", "faz o pitch", "escreve o resumo para o Gupy",
+  Gera o pitch FERAS de Felipe Armel — narrativa em primeira pessoa para pitch oral (~2min)
+  ou seção "Sobre" do LinkedIn.
+  Use esta skill SEMPRE que o usuário pedir: "gera o FERAS", "faz o pitch",
   "como me apresento nessa vaga", "me conta minha história para essa vaga", "escreve o Sobre do LinkedIn",
-  "como respondo 'me fale sobre você'", ou qualquer variação de pitch ou narrativa de apresentação.
+  "como respondo 'me fale sobre você'", ou qualquer variação de pitch ou narrativa de apresentação oral
+  ou de perfil.
+  Para apresentação/resumo de campo livre do Gupy (850–1.200 chars) e perguntas
+  comportamentais do Gupy, usar a skill `apresentacao-gupy`.
   Requer FIT_MAP ativo (career-fit-analysis). Se não houver FIT_MAP, solicitar anúncio e executar análise primeiro.
 ---
 
@@ -62,7 +65,6 @@ não a mais impressionante da carreira. O FIT_MAP define isso — nunca ignorar.
 - Nunca mencionar duas formações se uma enfraquecer a outra
 - Para vagas tech/marketplace: ILead FDC ou Green Belt podem ser mencionados brevemente
 - Para vagas operacionais: Engenharia Química + MBA Corporate Strategy (BSP)
-- Para Gupy/resumo curto: omitir ou 1 linha máximo
 
 ### E — Experiência
 Escolher por sobreposição de escopo nesta ordem de prioridade:
@@ -131,12 +133,8 @@ Exemplos de âncora por tipo de vaga:
   - `Keywords incorporadas naturalmente` — listar as keywords realmente refletidas no texto.
   - `Keywords relevantes não usadas` — listar as principais omitidas e justificar brevemente por que ficaram fora do FERAS.
 
-### Resumo CV / Gupy (500–600 caracteres)
-- Sem abertura com LinkedIn
-- Sem fechamento com família (ou adaptar em 1 frase se couber)
-- Formato denso: cada palavra conta
-- Incluir 2–3 keywords críticas do FIT_MAP
-- Estrutura: [F resumido] + [E com escopo] + [R com número] + [A nomeando empresa/contexto]
+> O resumo de campo livre do Gupy e as perguntas comportamentais do Gupy não são
+> gerados por esta skill. Usar `.agents/skills/apresentacao-gupy/SKILL.md`.
 
 ### Sobre LinkedIn / Perfil LinkedIn
 - Seguir modelo semelhante ao CV, em **4 a 8 bullet points**.
@@ -213,7 +211,7 @@ Após gerar o FERAS, exibir:
 
 ```
 FERAS gerado para: [cargo] — [empresa]
-Formato: [pitch oral / resumo Gupy / Sobre LinkedIn]
+Formato: [pitch oral / Sobre LinkedIn]
 
 Quando o formato for pitch oral:
 1. FERAS estruturado

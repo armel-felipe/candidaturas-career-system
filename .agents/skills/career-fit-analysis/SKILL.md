@@ -478,6 +478,21 @@ Para cada keyword, registrar:
 }
 ```
 
+**Regra dura de resolução da keyword ATS:** cada `keyword` precisa ser um termo
+CANÔNICO do `.agents/skills/career-system/references/keyword_translation_registry.json`
+(o valor de `canonical_keyword`) ou um termo exato que o CV materializa. Keyword
+em português solto que o registry não resolve não é coberta por equivalente e
+bloqueia o gate de CV como `missing_unexplained`.
+
+Antes de fechar o draft, validar cada keyword contra o registry e contra o texto
+do `cv_content.json`:
+- usar o termo canônico exato quando o CV gerar o termo literal;
+- usar keyword cuja frase PT-BR esteja em `pt_br_preferred`/`pt_br_alternatives`/
+  `accepted_variants` do registry quando o CV usar wording PT-BR;
+- `origem: "gap sem cobertura"` para keyword sem evidência real.
+Nunca escolher a keyword só por aderência semântica ao anúncio: se ela não
+resolver no registry nem no texto do CV, ela bloqueia a entrega.
+
 **Regra de sinalização:** se alguma experiência for adicionada por densidade, sinalizar ao usuário antes de prosseguir — o usuário decide se entra no CV como experiência adicional, como menção no resumo, ou se é descartada. Nunca adicionar experiência ao CV silenciosamente por causa de uma keyword.
 
 ### Passo 8 — Montar o draft estruturado do FIT_MAP
@@ -496,6 +511,12 @@ Regra dura deste passo:
 - se `fit-map:guard` retornar bloqueado, qualquer resposta sem edição do draft é execução parcial
 - não usar draft de vaga anterior como base estrutural; copiar conteúdo antigo só é aceitável se o usuário pedir explicitamente comparação ou reaproveitamento
 - não estimar a nota final antes do `score_fit_map.py`; manter `nota_aderencia.final = null` no draft
+
+Regra dura — `cargo` é o título LITERAL do anúncio:
+- `cargo` deve reproduzir o título exatamente como aparece na linha `Cargo:` do `<id_unico>/job_description.md`, incluindo caixa, acentuação e pontuação (ex.: `GERENTE PLANEJAMENTO`, não `Gerente de Planejamento`)
+- title-case só é aceitável quando o anúncio também usa title-case
+- o guard `ensure_fit_map_matches_job_description()` compara o heading da descrição com o `cargo` do FIT_MAP e bloqueia a escrita no Notion quando não há match literal
+- `role_not_literal_in_job_description` em `validate:fit-map:quality` é sinal de correção OBRIGATÓRIA antes de canonizar, não warning tolerável
 
 ```
 FIT_MAP = {
@@ -577,6 +598,7 @@ npm run validate:fit-map:draft -- --application-id "<id_unico>"
 Regra de encerramento:
 - se o draft falhar, corrigir o próprio draft local e reexecutar
 - não pular direto para `build_fit_map.py`
+- se `validate:fit-map:quality` emitir `role_not_literal_in_job_description`, corrigir `cargo` no draft para o título literal do anúncio e reexecutar; não seguir para `fit-map:build` nem para o Notion com warning de literalidade pendente
 
 ### Passo 8.2 — Canonizar e salvar o FIT_MAP
 

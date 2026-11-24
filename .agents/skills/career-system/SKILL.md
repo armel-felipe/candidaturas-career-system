@@ -10,6 +10,19 @@ description: >
 
 # Career System
 
+## Override operacional atual: `vagas_bot_01` direto
+
+No deployment ativo desta máquina, somente o `vagas_bot_01` está conectado ao
+workspace e ele opera diretamente na raiz `/workspace/candidaturas` com
+permissão de escrita. Para esse bot, não acionar `HarnessSupervisor`, hooks ou
+plugins de Harness, runners celulares, `applications:run --run-agent`,
+`cell_requests`, manifests/allowlists celulares, heartbeat celular ou
+roteamento por `application_id`. Executar a rotina solicitada diretamente com
+as skills e scripts locais e usar os diretórios normais do projeto. O perfil
+`vagas_bot_02` está desconectado e não é um alvo operacional. As regras abaixo
+sobre celular permanecem apenas como referência histórica/compatibilidade e
+não substituem este override enquanto o deployment direto estiver ativo.
+
 ## Governança da Skill
 
 Manutenção canônica desta skill: `.agents/skills/career-system/SKILL.md`.
@@ -72,7 +85,7 @@ Ler a skill é pré-requisito, não conclusão. A execução só conta como conc
 ### Fluxo padrão
 
 1. `career-fit-analysis` gera e canoniza o draft dentro de `.career-state/applications_v2/<application_id>/`, com `--application-id "<application_id>"` em cada comando; qualquer FIT_MAP global é somente espelho posterior.
-2. `cv-generator`, `feras-pitch`, `cover-letter` e `habilidades-chave` consomem o FIT_MAP da candidatura identificada por `application_id`.
+2. `cv-generator`, `feras-pitch`, `apresentacao-gupy`, `cover-letter` e `habilidades-chave` consomem o FIT_MAP da candidatura identificada por `application_id`.
 3. `output-reviewer` roda obrigatoriamente após toda skill de produção antes de entregar.
 4. `networking-message` sempre pergunta o perfil do destinatário antes de gerar mensagem.
 5. `linkedin-job-extractor` salva a descrição completa de vagas ou postagens de vaga do LinkedIn antes de acionar análise, CV ou Notion.
@@ -181,8 +194,10 @@ Regras:
 - o modo padrão de CV é conciso: exatamente 3 bullets por experiência; modo expandido/bullet points só com pedido explícito do usuário
 - em modo conciso, bullet 2 é posicionamento, mecanismo ou caso derivado da evidência canônica e das keywords coerentes da experiência, sem métrica de resultado; bullet 3 concentra o resultado quantitativo no formato ação → resultado → de → para quando houver faixa comparativa; medidas de escopo/responsabilidade podem ficar no bullet 1, mas uma mesma métrica não pode ser repetida entre bullets 1 e 3, e a validação bloqueia inversão ou duplicação
 - se o agente inferir que modo expandido pode ser mais inteligente por vaga multiarea, formulário, indicação, reposicionamento, CV mestre ou maximização ATS, deve validar com o usuário antes de gerar; sem confirmação explícita, manter conciso
-- todo CV orientado por vaga deve trazer entre 4 e 8 experiências por padrão; reduzir abaixo de 4 só com pedido explícito do usuário
-- após selecionar por aderência, verificar lacunas cronológicas superiores a 36 meses e, havendo espaço até 8, incluir a experiência canônica que melhor cubra cada intervalo; recalcular depois de cada inclusão e nunca inventar cobertura
+- todo CV orientado por vaga deve trazer entre 4 e 8 experiências por padrão; o bloco fundamental é a experiência mais recente, WeHandle, iFood Diretor, iFood Head e VivaReal, com deduplicação; uma experiência futura mais recente entra sem remover WeHandle
+- experiências fora do bloco fundamental, como Renault, só entram quando forem diretamente sustentadas pelo FIT_MAP por experiência-alvo, história, posicionamento ou keyword associada
+- após o bloco fundamental, preencher cronologicamente os gaps entre ele e a âncora relevante mais antiga; gaps superiores a 24 meses têm prioridade e, na compressão para oito, gap residual de até 24 meses é aceitável
+- em caso de excesso, preservar o bloco fundamental, remover primeiro experiências antigas sem aderência, pontes opcionais e redundâncias; ganho claro de narrativa/progressão pode superar aderência ligeiramente maior sem autorizar experiência antiga sem relação defensável
 - nunca juntar experiências, cargos, promoções, fases ou escopos em uma única entrada de CV; se houver limite de espaço, selecionar experiências separadas por aderência
 - as 8 keywords-habilidade ATS prioritárias devem ser distribuídas em experiências defensáveis do CV; ausência sem explicação vira blocker e deve gerar pedido de reparo objetivo
 
@@ -313,7 +328,7 @@ Regras:
 - `cover-letter-agent`: usa `.career-state/applications_v2/<application_id>/derived/cover_letter_input_pack.json` como contexto primário e persiste primeiro `.md`; PDF/entrega só quando a etapa pedir
 - `feras-agent`: usa `.career-state/applications_v2/<application_id>/derived/feras_input_pack.json` como contexto primário e persiste primeiro o artefato local em `outputs/`
 - `notion-agent`: prepara somente dry-run ate aprovacao explicita; usa scripts locais, bloqueia mismatch/mojibake e nunca le `.env` ou usa MCP/curl
-- `email-agent`: revisa texto antes do preview, valida anexos, faz dry-run e so cria draft real apos aprovacao explicita; nunca envia email
+- `email-agent`: revisa texto antes de abrir o rascunho, valida anexos, cria o rascunho por padrão na sessão direta e pede apenas a decisão de envio; no modo Harness/celular mantém a aprovação persistida; nunca envia email
 - `linkedin-agent`: usa apenas scripts autenticados, persiste a descricao e confirma `active_intake`; se sessao expirar, usa `linkedin:auth`
 - arquivos temporarios na raiz como `gen_*.py`, `generate_*fitmap*.py`, `create_draft.py`, `create_drafi.py` e `tmp_*.py` sao proibidos
 - `validate:workspace-clean` deve passar antes de considerar uma execucao multiagente saudavel
@@ -541,10 +556,13 @@ Regra global para drafts de email:
 - toda tarefa de email por Gmail usa `self-email-draft`
 - o remetente é sempre a conta Gmail autenticada pelo OAuth local; nunca perguntar email de envio/remetente
 - para email de candidatura, usar os templates Multinacional ou Startup definidos em `.agents/skills/self-email-draft/SKILL.md`
-- antes de criar draft real, revisar ortografia/fluidez, remover termos internos ou canônicos, e exibir destino, assunto, corpo completo e anexos validados
-- `scripts/review_email_text.py` deve passar antes do preview aprovado e antes do draft real
-- só executar `create_gmail_draft.py` sem `--dry-run` depois de aprovação explícita do usuário
+- revisar ortografia/fluidez, remover termos internos ou canônicos, e validar destino, assunto, corpo e anexos antes de abrir o rascunho
+- `scripts/review_email_text.py` deve passar antes de criar o rascunho e antes de qualquer envio
+- criar o rascunho real no Gmail por padrão, sem pedir aprovação prévia no chat: o rascunho é a superfície de revisão do usuário
+- depois de criar o rascunho, informar ID/link, destino, assunto e anexos, e pedir apenas a decisão de envio
+- aprovação explícita do usuário é exigida exclusivamente para **enviar**; o rascunho não é efeito externo irreversível
 - nunca enviar email automaticamente
+- no modo Harness/celular com aprovação persistida, a política de aprovação do supervisor continua valendo para a criação do rascunho
 
 ## Registro de Keywords ATS
 
@@ -749,6 +767,8 @@ python3 scripts/notion_sync.py update-from-fit-map-record <id_unico> --fit-map .
 ```bash
 python3 scripts/notion_sync.py update-description-record <id_unico> --job-description <arquivo_com_descricao_da_vaga> --source-url "<url>" --dry-run
 python3 scripts/notion_sync.py update-description-record <id_unico> --job-description <arquivo_com_descricao_da_vaga> --source-url "<url>"
+python3 scripts/notion_sync.py attach-file <id_unico> --file <arquivo> --property "<campo files>" --dry-run
+python3 scripts/notion_sync.py attach-file <id_unico> --file <arquivo> --property "<campo files>"
 python3 scripts/notion_sync.py create-description-record --job-description <arquivo_com_descricao_da_vaga> --company "<empresa>" --role "<cargo>" --source-url "<url>" --dry-run
 python3 scripts/notion_sync.py create-description-record --job-description <arquivo_com_descricao_da_vaga> --company "<empresa>" --role "<cargo>" --source-url "<url>"
 ```

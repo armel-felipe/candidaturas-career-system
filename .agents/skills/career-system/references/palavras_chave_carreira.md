@@ -22,7 +22,7 @@
 
 | Palavra-chave | Empresa / Cargo | História e resultado |
 |---|---|---|
-| S&OP — criação do zero | Scalina (Trifil) — Coord. S&OP | Criou a área, implantou os ritos e sustentou a operação por 4 anos |
+| S&OP — criação do zero | Scalina (Trifil) — Coord. S&OP e Planejamento de Produção | Criou a área, implantou os ritos e sustentou a operação por 4 anos |
 | S&OP executivo | iFood — Diretor | Liderou rito mensal consolidando visão Brasil e São Paulo: demanda, supply, custo logístico, NDS, cenários |
 | Planejamento integrado (S&OP) | iFood — Diretor | Conectou marketing, promoções, clima, frota, expansão geográfica e operação em um processo único |
 | Rolling forecast operacional | iFood — Diretor | Leitura recorrente de variação vs meta, com alavancas operacionais para manter EBITDA |
@@ -66,7 +66,7 @@
 | Inventário rotativo | Scalina (Trifil) — Coord. Expedição | Implantação de inventário rotativo elevou acurácia de 85% para 95% (depois 98%) |
 | Endereçamento de estoque | Scalina (Trifil) — Coord. Expedição | Endereçamento + coletores aumentaram produtividade dos colaboradores em 35% e reduziram perdas em 30% |
 | WMS / coletor de radiofrequência | Scalina (Trifil) — Coord. Expedição | Implantou coletor RF e depois wi-fi, unindo separação e conferência em uma única operação |
-| Outsourcing / terceirização | Scalina (Trifil) — Coord. S&OP | Planejamento de outsourcing nacional e internacional como parte do MRP corporativo |
+| Outsourcing / terceirização | Scalina (Trifil) — Coord. S&OP e Planejamento de Produção | Planejamento de outsourcing nacional e internacional como parte do MRP corporativo |
 | Distribuição de equipamentos (MPOS) | iFood — Head e Diretor | Processo reduziu custo de distribuição em 80% e tempo de entrega de 14 para 2 dias; disponibilidade de 70% para 97% |
 
 ---
@@ -75,12 +75,12 @@
 
 | Palavra-chave | Empresa / Cargo | História e resultado |
 |---|---|---|
-| MRP corporativo | Scalina (Trifil) — Coord. S&OP | Responsável pela geração do MRP corporativo e análise de capacidade de produção |
-| Planejamento mestre de produção (MPS) | Scalina (Trifil) — Coord. S&OP e Materiais | Planejador mestre da companhia, definindo planos de produção e regras de alteração no período congelado |
+| MRP corporativo | Scalina (Trifil) — Coord. S&OP e Planejamento de Produção | Responsável pela geração do MRP corporativo e análise de capacidade de produção |
+| Planejamento mestre de produção (MPS) | Scalina (Trifil) — Coord. S&OP/Planejamento de Produção + Materiais | Planejador mestre da companhia, definindo planos de produção e regras de alteração no período congelado |
 | PCM — Planejamento e Controle de Materiais | Pierre Alexander | Responsável pela implantação da área de PCM fundamentada em MRP |
 | Strategic Sourcing | Scalina (Trifil) — Coord. Materiais | Implantação em 150K+ SKUs; -27% no custo de compras, -40% em falta de estoque, giro melhorou 2 meses |
 | Gestão de estoques de segurança | Scalina (Trifil) — S&OP | Definiu política de safety stock para SKUs de maior giro balanceando entrega e liquidez financeira |
-| Plano de produção e capacidade | Scalina (Trifil) — Coord. S&OP | Definição do plano analisando demanda, capacidade produtiva e recursos auxiliares |
+| Plano de produção e capacidade | Scalina (Trifil) — Coord. S&OP e Planejamento de Produção | Definição do plano analisando demanda, capacidade produtiva e recursos auxiliares |
 | Planejamento de compras | Scalina (Trifil) — Coord. Materiais | Planejamento de aviamentos, embalagens e fios; giro de 8 para 6 meses |
 | Giro de estoque | Scalina (Trifil) — Coord. Materiais | Melhorou giro em 2 meses (de 8 para 6) com Strategic Sourcing |
 
@@ -188,7 +188,7 @@
 | Palavra-chave | Empresa / Cargo | História e resultado |
 |---|---|---|
 | Gerenciamento de projetos | Scalina (Trifil) — Analista | Projeto de automação da tinturaria: seleção de fornecedor, viabilidade econômica, implantação; payback real 1,5 anos vs 3 projetados |
-| Gerenciamento de projetos | Scalina (Trifil) — Coord. S&OP | Projeto GGF 2014: meta R$154M, economia de R$4,6M acima da meta em agosto |
+| Gerenciamento de projetos | Scalina (Trifil) — Coord. S&OP e Planejamento de Produção | Projeto GGF 2014: meta R$154M, economia de R$4,6M acima da meta em agosto |
 
 | Projeto de expansão / capex | Scalina (Trifil) — Coord. Materiais | Projeto de 24 teares circulares: -15% no custo de fabricação |
 | Projeto de expansão / capex | VitaLabor | Dimensionamento de projeto de expansão de produção em 40% |
@@ -284,4 +284,13 @@
 | 0 não conformidades na auditoria | Resinor — Migração ISO 9001 |
 | 300+ documentos sob conformidade | Resinor |
 | 180+ POPs elaborados | Sanofi-Aventis |
+
+---
+
+## 16. GESTÃO DE PESSOAS E FEEDBACK
+
+| Palavra-chave | Empresa / Cargo | História e resultado |
+|---|---|---|
+| Feedback por Situação-Comportamento-Impacto (SBI) | Transversal — prática de gestão | Conduzo 1-1 recorrentes com foco em desenvolvimento e aplico SBI (situação, comportamento, impacto) ancorado em indicador e plano de ação; gero plano de desenvolvimento de curto, médio e longo prazo |
+| Desenvolvimento de líderes e sucessores | iFood / VivaReal | Liderança de líderes com metas, indicadores e avaliação de desempenho; VivaReal escalou área de CS para 91 pessoas com lideranças próprias |
 

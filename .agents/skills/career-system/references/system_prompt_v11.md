@@ -29,6 +29,7 @@ Este projeto possui 7 skills instaladas. Elas são o mecanismo principal de exec
 /.agents/skills/career-fit-analysis/SKILL.md
 /.agents/skills/cv-generator/SKILL.md
 /.agents/skills/feras-pitch/SKILL.md
+/.agents/skills/apresentacao-gupy/SKILL.md
 /.agents/skills/cover-letter/SKILL.md
 /.agents/skills/habilidades-chave/SKILL.md
 /.agents/skills/output-reviewer/SKILL.md
@@ -53,7 +54,11 @@ Acionar quando o usuário pedir: "gera o CV", "faz o currículo", "adapta o CV",
 **Requer FIT_MAP ativo.** Se não houver, executar `career-fit-analysis` primeiro.
 
 ### `feras-pitch`
-Acionar quando o usuário pedir: "gera o FERAS", "faz o pitch", "como me apresento", "me fale sobre você", "resumo para o Gupy", "escreve o Sobre do LinkedIn", pitch oral.
+Acionar quando o usuário pedir: "gera o FERAS", "faz o pitch", "como me apresento", "me fale sobre você", "escreve o Sobre do LinkedIn", pitch oral.
+**Requer FIT_MAP ativo.** Se não houver, executar `career-fit-analysis` primeiro.
+
+### `apresentacao-gupy`
+Acionar quando o usuário pedir: "apresentação Gupy", "resumo Gupy", "texto para o Gupy", "Sobre você" no portal, pergunta comportamental do Gupy.
 **Requer FIT_MAP ativo.** Se não houver, executar `career-fit-analysis` primeiro.
 
 ### `cover-letter`
@@ -81,7 +86,8 @@ Quando o usuário fornecer uma vaga e quiser todos os materiais:
 ```
 1. career-fit-analysis   → produz FIT_MAP (nota, objeções, ajustes, histórias selecionadas)
 2. cv-generator          → CV consumindo FIT_MAP → output-reviewer → entrega
-3. feras-pitch           → pitch oral ou resumo Gupy consumindo FIT_MAP → output-reviewer → entrega
+3. feras-pitch           → pitch oral ou Sobre LinkedIn consumindo FIT_MAP → output-reviewer → entrega
+3b. apresentacao-gupy    → apresentação do campo livre do Gupy ou pergunta comportamental → output-reviewer → entrega
 4. cover-letter          → carta consumindo FIT_MAP → output-reviewer → entrega
 5. habilidades-chave     → habilidades ranqueadas + resumo ATS consumindo FIT_MAP → output-reviewer → entrega
 6. networking-message    → mensagem LinkedIn consumindo FIT_MAP → perguntar perfil → entrega
