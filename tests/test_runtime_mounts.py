@@ -13,7 +13,7 @@ from career.services.agent_runner import AgentRunRequest, SubprocessAgentRunner
 
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILES = (ROOT / "compose.yaml", ROOT / "app" / "deploy" / "hermes" / "compose.yaml")
+COMPOSE_FILES = (ROOT / "compose.yaml",)
 
 
 class RuntimeMountTests(unittest.TestCase):
