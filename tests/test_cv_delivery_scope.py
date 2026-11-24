@@ -75,6 +75,8 @@ def test_cv_deliver_passes_application_scope_and_uses_scoped_defaults(
             str(delivery_report),
             "--combined-report",
             str(combined_report),
+            "--delivery-filename",
+            "cv-v2.docx",
             "--dry-run",
         ],
     )
@@ -89,3 +91,5 @@ def test_cv_deliver_passes_application_scope_and_uses_scoped_defaults(
     assert approval[approval.index("--registry") + 1].endswith(
         "applications_v2/notion_589/derived/keyword_ats_registry.json"
     )
+    delivery = commands[1]
+    assert delivery[delivery.index("--filename") + 1] == "cv-v2.docx"

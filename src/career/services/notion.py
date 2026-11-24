@@ -71,18 +71,54 @@ def ensure_notion_record_stage_allows_automation(
     action: str = "ação automática",
 ) -> str:
     """Read the current remote funnel stage before a scoped automation action."""
-    normalized_id = str(record_id or "").strip()
-    try:
-        numeric_id = int(normalized_id)
-    except (TypeError, ValueError) as exc:
+    numeric_id = _resolve_numeric_record_id(record_id)
+    if numeric_id is None:
         raise ValueError(
             "Não foi possível confirmar o ID do registro Notion; confirme o ID correto antes de tentar novamente."
-        ) from exc
+        )
     token, database_id = notion_config()
     page = legacy_notion.resolve_page_by_record_id(token, database_id, numeric_id)
     stage = legacy_notion.extract_saved_property(page, "status")
     ensure_funnel_stage_allows_automation(stage, action=action)
     return stage
+
+
+def _resolve_numeric_record_id(record_id: object) -> int | None:
+    """Resolve a numeric Notion record ID, accepting page UUIDs through the sweep cache."""
+    text = str(record_id or "").strip()
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return _resolve_numeric_record_id_from_cache(text)
+
+
+def _resolve_numeric_record_id_from_cache(page_id: str) -> int | None:
+    cache_path = legacy_notion.DEFAULT_SWEEP_CACHE
+    if not isinstance(cache_path, Path):
+        cache_path = Path(str(cache_path))
+    if not page_id or not cache_path.exists():
+        return None
+    try:
+        cache = read_json(cache_path)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(cache, dict):
+        return None
+    applications = cache.get("applications")
+    if not isinstance(applications, list):
+        return None
+    resolved: set[int] = set()
+    for item in applications:
+        if not isinstance(item, dict) or str(item.get("page_id") or "").strip() != page_id:
+            continue
+        record_id = item.get("record_id")
+        if isinstance(record_id, bool) or record_id is None:
+            continue
+        if isinstance(record_id, int):
+            resolved.add(record_id)
+        elif isinstance(record_id, str) and record_id.strip().isdigit():
+            resolved.add(int(record_id.strip()))
+    return resolved.pop() if len(resolved) == 1 else None
 
 
 def _normalize_filter_text(value: str) -> str:
@@ -343,6 +379,169 @@ def backfill_governance(
 
 def notion_config() -> tuple[str, str]:
     return legacy_notion.notion_config()
+
+
+def _read_json_file(path: Path) -> dict:
+    try:
+        payload = read_json(path)
+    except (OSError, TypeError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def resolve_application_id_for_fit_map(
+    fit_map: dict, fit_map_path: Path | None
+) -> str:
+    """Return the canonical application id that owns this FIT_MAP."""
+    explicit = str(fit_map.get("application_id") or "").strip()
+    if explicit:
+        return explicit
+    if fit_map_path is None:
+        return ""
+    parent = Path(fit_map_path).resolve().parent
+    if parent.parent.name == "applications_v2" and (parent / "fit_map.json").is_file():
+        return parent.name
+    return ""
+
+
+def resolve_application_id_for_page(
+    page_id: str, record_id: object | None = None, *, database=None
+) -> str:
+    """Map a Notion page (UUID) or numeric record id to the application id."""
+    page_value = str(page_id or "").strip()
+    record_value = str(record_id or "").strip()
+    if not page_value and not record_value:
+        return ""
+    try:
+        from career.services.application_context import canonical_database
+
+        runtime = database or canonical_database()
+    except Exception:
+        return ""
+    for value in (page_value, record_value):
+        if not value:
+            continue
+        try:
+            row = runtime.fetch_one(
+                "SELECT id FROM applications WHERE notion_id = ? LIMIT 1", (value,)
+            )
+        except Exception:
+            return ""
+        if row and row.get("id"):
+            return str(row["id"])
+    return ""
+
+
+def _application_stage(application_id: str, *, database=None) -> str:
+    if not application_id:
+        return ""
+    try:
+        from career.services.application_context import canonical_database
+
+        runtime = database or canonical_database()
+        row = runtime.fetch_one("SELECT stage FROM applications WHERE id = ?", (application_id,))
+    except Exception:
+        return ""
+    return str((row or {}).get("stage") or "").strip()
+
+
+def derive_governance_service_fields(app_dir: Path, *, stage: str = "") -> dict:
+    """Derive the harness-only ``service_*`` governance keys from local artifacts.
+
+    The direct runtime (single bot, no cellular harness) never runs
+    ``_fit_map_for_notion()``, so the FIT_MAP written by ``fit-map:finalize`` has
+    no ``service_*`` keys and the governance properties used to stay empty.  The
+    values below come from artifacts that already exist in the application
+    directory, so nothing is invented: review, polish, delivery and CV content
+    are read as-is.
+    """
+    review = _read_json_file(app_dir / "cv_review_report.json")
+    polish = _read_json_file(app_dir / "polish_review.json")
+    delivery = _read_json_file(app_dir / "delivery_receipt.json")
+    cv_content = _read_json_file(app_dir / "cv_content.json")
+    state = _read_json_file(app_dir / "state.json")
+
+    language = str((cv_content.get("metadata") or {}).get("language") or "").strip()
+    required_language = str(state.get("required_cv_language") or language).strip()
+
+    top8 = review.get("top8_keywords") if isinstance(review.get("top8_keywords"), list) else []
+    covered = [
+        str(item.get("keyword"))
+        for item in top8
+        if isinstance(item, dict) and item.get("covered") and item.get("keyword")
+    ]
+    declared_gap = [
+        str(item.get("keyword"))
+        for item in top8
+        if isinstance(item, dict)
+        and item.get("coverage_class") == "declared_gap"
+        and item.get("keyword")
+    ]
+    blockers = [
+        str(item.get("id"))
+        for item in (review.get("blockers") or [])
+        if isinstance(item, dict) and item.get("id")
+    ]
+    polish_blockers = [
+        str(item)
+        for item in (polish.get("approval_blockers") or [])
+        if str(item).strip()
+    ]
+    approved = review.get("approved_for_delivery") is True
+    artifact = str(review.get("artifact") or cv_content.get("output_name") or "").strip()
+    final_artifact = Path(artifact).name if artifact else ""
+
+    resolved_stage = stage or str(state.get("stage") or "").strip()
+    if not resolved_stage:
+        if delivery.get("status") == "delivered" and approved:
+            resolved_stage = "cv_delivered"
+        elif approved:
+            resolved_stage = "cv_approved"
+        elif review:
+            resolved_stage = "fit_map_validated"
+
+    values = {
+        "service_required_cv_language": required_language,
+        "service_final_cv_language": language,
+        "service_review_status": ("approved" if approved else "blocked") if review else "",
+        "service_review_blockers": blockers,
+        "service_polish_blockers": polish_blockers,
+        "service_covered_top8_keywords": covered,
+        "service_declared_gap_keywords": declared_gap,
+        "service_final_artifact": final_artifact,
+        "service_stage": resolved_stage,
+    }
+    return {key: value for key, value in values.items() if value not in ("", [], None)}
+
+
+def enrich_fit_map_governance(
+    fit_map: dict,
+    *,
+    fit_map_path: Path | None = None,
+    app_v2_dir: Path | None = None,
+    database=None,
+) -> dict:
+    """Fill missing ``service_*`` governance keys without overriding the harness."""
+    if not isinstance(fit_map, dict):
+        return fit_map
+    application_id = resolve_application_id_for_fit_map(fit_map, fit_map_path)
+    if not application_id:
+        return fit_map
+    base_dir = Path(app_v2_dir) if app_v2_dir is not None else (
+        Path(".career-state") / "applications_v2"
+    )
+    app_dir = base_dir / application_id
+    if not app_dir.is_dir():
+        return fit_map
+    derived = derive_governance_service_fields(
+        app_dir, stage=_application_stage(application_id, database=database)
+    )
+    enriched = dict(fit_map)
+    for key, value in derived.items():
+        current = enriched.get(key)
+        if current in (None, "", [], 0):
+            enriched[key] = value
+    return enriched
 
 
 def sanitize_automation_status(status: str) -> str:

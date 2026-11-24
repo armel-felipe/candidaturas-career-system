@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -122,6 +123,15 @@ def dispatch_harness_job(
     # below remains a transport/debug mirror while the worker migration is
     # rolled out; it may never choose a different scope or replay a command.
     command_store = HarnessCommandStore(canonical_database(root=root))
+    try:
+        watchdog_seconds = max(
+            5, int(os.environ.get("HARNESS_WATCHDOG_STALE_AFTER_SECONDS", "300"))
+        )
+        command_store.diagnose_stalled(stale_after_seconds=watchdog_seconds, limit=100)
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        # Dispatch must remain available if an optional diagnostic pass cannot
+        # acquire the database; the worker claim remains the hard safety net.
+        pass
     command = command_store.enqueue(payload)
     command_id = str(command["command_id"])
     command_status = str(command["status"])
@@ -335,6 +345,7 @@ def process_message(
     message_id: str | None = None,
     execute: bool = True,
     runtime_context: dict[str, Any] | None = None,
+    conversation_history: list[dict[str, Any]] | None = None,
     supervisor: HarnessSupervisor | None = None,
     root: Path = ROOT,
 ) -> dict[str, Any]:
@@ -351,12 +362,23 @@ def process_message(
             cached["deduplicated"] = True
             return cached
     supervisor = supervisor or HarnessSupervisor(root)
-    result = supervisor.handle_message(
-        normalized,
-        channel="telegram",
-        execute=execute,
-        runtime_context=runtime_context,
-    )
+    handle_kwargs: dict[str, Any] = {
+        "channel": "telegram",
+        "execute": execute,
+        "runtime_context": runtime_context,
+    }
+    if isinstance(conversation_history, list):
+        handle_kwargs["conversation_history"] = conversation_history
+    result = supervisor.handle_message(normalized, **handle_kwargs)
+    record_turn = getattr(supervisor, "record_conversation_turn", None)
+    if callable(record_turn):
+        record_turn(
+            normalized,
+            result,
+            runtime_context=runtime_context,
+            channel="telegram",
+            conversation_history=conversation_history,
+        )
     envelope = {
         "message_id": stable_id,
         "received_at": utc_now_iso(),

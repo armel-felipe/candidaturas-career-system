@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from career.paths import CAREER_STATE, ROOT
 from career.services.database import Database, RuntimePersistenceMode
+from career.services.job_language import detect_job_language
 from career.services.persistence.application_repository import (
     ApplicationIdentity,
     ApplicationNotFoundError,
@@ -545,6 +546,46 @@ def ensure_application(
     return paths
 
 
+def materialize_application_from_database(
+    application_id: str, *, database: Database | None = None
+) -> ApplicationPaths:
+    """Rehydrate one local projection from authoritative SQLite records.
+
+    Bot containers intentionally keep separate filesystem projections while
+    sharing the control-plane database.  A restarted bot may therefore know an
+    application exists but lack its local job description.  Rehydrate only the
+    explicitly requested application; FIT_MAPs and generated artifacts remain
+    local and are never copied from another bot.
+    """
+    runtime_database = database or canonical_database()
+    repository = ApplicationRepository(runtime_database)
+    record = repository.resolve(application_id=application_id)
+    description = repository.get_latest_job_description(record.application_id)
+    paths = paths_for(record.application_id)
+    materialize_compatibility_identity(
+        paths,
+        source_type=record.source_type,
+        source_id=record.notion_id,
+        company=record.company,
+        role=record.role,
+        record_id=record.notion_id,
+        source_url=record.source_url,
+    )
+    write_text(paths.job_description, description.content)
+    write_text(paths.saved_job_description, _relative(paths.job_description) + "\n")
+    write_json(
+        paths.source_metadata,
+        {
+            "application_id": record.application_id,
+            "job_description_path": str(paths.job_description),
+            "job_fingerprint": description.content_hash,
+            "source_id": record.notion_id,
+            "source_type": record.source_type,
+        },
+    )
+    return paths
+
+
 def persist_intake(
     *,
     source_type: str,
@@ -611,6 +652,7 @@ def persist_intake(
         source_metadata_json.encode("utf-8")
     ).hexdigest()
     application_revision_kind = "job_description"
+    cv_language = "en" if detect_job_language(source_text) == "en" else "pt"
     revision_payload = {
         "job_description_id": description_id,
         "job_source_id": source_row_id,
@@ -654,13 +696,14 @@ def persist_intake(
                 funil_stage, cv_language, status, delivery_profile, created_at, updated_at,
                 job_description_path)
                VALUES (?, ?, ?, ?, ?, ?, 'analyze_pending', 'Fila Agente',
-                       'pt', 'active', ?, ?, ?, ?)
+                       ?, 'active', ?, ?, ?, ?)
                ON CONFLICT(id) DO UPDATE SET
                  notion_id = COALESCE(excluded.notion_id, applications.notion_id),
                  company = excluded.company,
                  role = excluded.role,
                  source_type = excluded.source_type,
                  source_url = COALESCE(excluded.source_url, applications.source_url),
+                 cv_language = excluded.cv_language,
                  delivery_profile = excluded.delivery_profile,
                  job_description_path = excluded.job_description_path,
                  updated_at = excluded.updated_at""",
@@ -671,6 +714,7 @@ def persist_intake(
                 role,
                 source_type,
                 source_url,
+                cv_language,
                 delivery_profile,
                 created_at,
                 now,
@@ -784,6 +828,13 @@ def persist_intake(
             input_hash=fingerprint,
             output_hash=fingerprint,
         )
+    )
+    from career.services.applications_v2 import synchronize_application_projection
+
+    synchronize_application_projection(
+        application_id,
+        repository_database,
+        workspace_root=ROOT,
     )
     _update_alias_index(application_id, identity_aliases)
     if not paths.state.exists():

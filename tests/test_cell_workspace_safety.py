@@ -16,7 +16,12 @@ from career import cli
 from career.services import applications_v2, derived_context, harness_runs, multiagent
 from career.services.application_context import WorkspaceLease, workspace_owner_from_env
 from career.services.database import Database
-from career.services.harness_runs import HarnessRunStore, _file_hash, allowed_outputs_from_request
+from career.services.harness_runs import (
+    HarnessRunStore,
+    _file_hash,
+    allowed_outputs_from_request,
+    begin_specialist_run,
+)
 from career.services.harness_supervisor import HarnessSupervisor
 from career.services.persistence.application_repository import (
     ApplicationIdentity,
@@ -2138,6 +2143,28 @@ def test_protected_snapshot_skips_archival_and_transport_roots(tmp_path, monkeyp
     assert str(transport_file.relative_to(tmp_path)) not in snapshot
     assert str(backup_file.relative_to(tmp_path)) not in snapshot
     assert str(sentinel.relative_to(tmp_path)) in snapshot
+
+
+def test_specialist_isolation_ignores_supervisor_dispatch_control_files(tmp_path):
+    application_dir = tmp_path / ".career-state" / "applications_v2" / "app-a"
+    run_dir = application_dir / "requests" / "run-a"
+    run_dir.mkdir(parents=True)
+
+    run = begin_specialist_run(
+        tmp_path,
+        run_dir,
+        [".career-state/applications_v2/*/fit_map.draft.json"],
+    )
+
+    dispatch_dir = tmp_path / ".career-state" / "harness" / "dispatches" / "dispatch-a"
+    dispatch_dir.mkdir(parents=True)
+    (dispatch_dir / "lease.json").write_text("{}", encoding="utf-8")
+    (dispatch_dir / "status.json").write_text("{}", encoding="utf-8")
+
+    isolation = run.inspect()
+
+    assert isolation["status"] == "ok"
+    assert isolation["unauthorized_changes"] == []
 
 
 def test_harness_hash_reports_actionable_permission_preflight(tmp_path, monkeypatch):

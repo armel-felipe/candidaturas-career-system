@@ -10,6 +10,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from _bootstrap import bootstrap
@@ -27,6 +30,44 @@ _TERMINAL_WORKER_STATUSES = frozenset({
 })
 
 
+def _heartbeat_once(
+    dispatch_dir: Path,
+    *,
+    command_id: str = "",
+    worker_id: str = "",
+    command_store: HarnessCommandStore | None = None,
+) -> bool:
+    """Publish worker liveness and renew the authoritative SQLite claim."""
+    status_path = dispatch_dir / "status.json"
+    try:
+        status = read_json(status_path)
+    except (OSError, TypeError, ValueError):
+        return False
+    if not isinstance(status, dict) or status.get("status") in _TERMINAL_WORKER_STATUSES:
+        return False
+    status["last_progress_at"] = utc_now_iso()
+    try:
+        status["heartbeat_count"] = int(status.get("heartbeat_count") or 0) + 1
+    except (TypeError, ValueError):
+        status["heartbeat_count"] = 1
+    write_json(status_path, status)
+    lease_path = dispatch_dir / "lease.json"
+    if lease_path.is_file():
+        try:
+            lease = read_json(lease_path)
+        except (OSError, TypeError, ValueError):
+            lease = {}
+        if isinstance(lease, dict):
+            lease["last_progress_at"] = status["last_progress_at"]
+            lease["expires_at"] = (
+                datetime.now(timezone.utc) + timedelta(hours=2)
+            ).isoformat()
+            write_json(lease_path, lease)
+    if command_id and worker_id and command_store is not None:
+        return command_store.renew(command_id, worker_id=worker_id) is not None
+    return True
+
+
 def _completed_reply(result: dict, final_status: str, original_message: str) -> str | None:
     """Provide a deterministic user reply when a specialist omitted text."""
     if final_status != "completed" or not isinstance(result, dict):
@@ -34,6 +75,18 @@ def _completed_reply(result: dict, final_status: str, original_message: str) -> 
     nested = result.get("result")
     if not isinstance(nested, dict):
         return None
+
+    # ``process_message`` returns a transport envelope around the supervisor
+    # envelope, which in turn may contain the specialist result.  The worker
+    # must inspect the innermost execution payload before deciding that a
+    # completed task has no user-facing reply.
+    for _ in range(4):
+        if any(key in nested for key in ("step", "stages", "application_id", "requested_steps")):
+            break
+        child = nested.get("result")
+        if not isinstance(child, dict):
+            break
+        nested = child
 
     step = str(nested.get("step") or "").strip()
     if not step:
@@ -50,12 +103,39 @@ def _completed_reply(result: dict, final_status: str, original_message: str) -> 
 
     if step == "cv":
         return "O CV foi gerado, validado e entregue."
-    if step != "notion-update":
-        return None
+    if step == "onedrive":
+        return "O CV existente foi entregue ao OneDrive."
+    if step == "notion-update":
+        match = re.search(r"\bregistro\s+(\d+)\b", original_message or "", re.IGNORECASE)
+        record = f" {match.group(1)}" if match else ""
+        return f"A atualização do registro{record} no Notion foi concluída."
 
-    match = re.search(r"\bregistro\s+(\d+)\b", original_message or "", re.IGNORECASE)
-    record = f" {match.group(1)}" if match else ""
-    return f"A atualização do registro{record} no Notion foi concluída."
+    active_intake = nested.get("active_intake")
+    if isinstance(active_intake, dict):
+        application_id = str(
+            nested.get("application_id") or active_intake.get("application_id") or ""
+        ).strip()
+        if application_id:
+            company = str(active_intake.get("company") or "").strip()
+            role = str(active_intake.get("role") or "").strip()
+            identity = " | ".join(item for item in (role, company) if item)
+            resume_payload = nested.get("resume")
+            resume_action = (
+                str(resume_payload.get("action") or "").strip()
+                if isinstance(resume_payload, dict)
+                else ""
+            )
+            next_action = str(
+                nested.get("next_required_step")
+                or resume_action
+                or "consultar o estado canônico"
+            ).strip()
+            suffix = f" ({identity})" if identity else ""
+            return (
+                f"Retomei a candidatura {application_id}{suffix}. "
+                f"O próximo passo canônico é `{next_action}`."
+            )
+    return None
 
 
 def _execution_scope(worker_root: Path, request: dict, result: dict) -> dict:
@@ -179,6 +259,35 @@ def _run_worker_locked(dispatch_dir: Path) -> dict:
         "scope": request.get("scope") or {},
     }
     write_json(status_path, running)
+    worker_id = f"hermes-harness-{os.getpid()}"
+    heartbeat_stop = threading.Event()
+    try:
+        heartbeat_interval = max(
+            1.0, float(os.environ.get("HARNESS_HEARTBEAT_INTERVAL_SECONDS", "15"))
+        )
+    except (TypeError, ValueError):
+        heartbeat_interval = 15.0
+
+    def heartbeat_loop() -> None:
+        while not heartbeat_stop.wait(heartbeat_interval):
+            if not _heartbeat_once(
+                dispatch_dir,
+                command_id=command_id,
+                worker_id=worker_id,
+                command_store=command_store,
+            ):
+                break
+
+    _heartbeat_once(
+        dispatch_dir,
+        command_id=command_id,
+        worker_id=worker_id,
+        command_store=command_store,
+    )
+    heartbeat_thread = threading.Thread(
+        target=heartbeat_loop, name="harness-worker-heartbeat", daemon=True
+    )
+    heartbeat_thread.start()
     try:
         worker_root = dispatch_dir.parent
         for parent in dispatch_dir.parents:
@@ -186,15 +295,17 @@ def _run_worker_locked(dispatch_dir: Path) -> dict:
                 worker_root = parent.parent
                 break
         _load_project_dotenv(worker_root)
-        result = process_message(
-            str(request.get("message") or ""),
-            message_id=str(request.get("message_id") or ""),
-            execute=True,
-            runtime_context=request.get("runtime_context")
+        process_kwargs = {
+            "message_id": str(request.get("message_id") or ""),
+            "execute": True,
+            "runtime_context": request.get("runtime_context")
             if isinstance(request.get("runtime_context"), dict)
             else None,
-            root=worker_root,
-        )
+            "root": worker_root,
+        }
+        if isinstance(request.get("conversation_history"), list):
+            process_kwargs["conversation_history"] = request["conversation_history"]
+        result = process_message(str(request.get("message") or ""), **process_kwargs)
         payload = (
             result.get("result")
             if isinstance(result, dict) and isinstance(result.get("result"), dict)
@@ -299,6 +410,9 @@ def _run_worker_locked(dispatch_dir: Path) -> dict:
             error_type=type(exc).__name__,
             error=f"{type(exc).__name__}: {exc}"[:500],
         )
+    finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=2)
 
 
 def _command_payload(command: dict) -> dict:

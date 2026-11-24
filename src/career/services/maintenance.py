@@ -13,6 +13,14 @@ from career.paths import CAREER_STATE, ROOT
 
 
 CANONICAL_PREFIXES = ("src/", ".agents/skills/", "hermes-src/")
+# Two script files are part of the canonical notion/review surface and were
+# repeatedly patched outside the audited flow.  They are allowlisted by exact
+# path (never by the whole ``scripts/`` directory) so a change still requires a
+# request, a dry-run and ``git apply --check``.
+CANONICAL_FILES = (
+    "scripts/notion_sync.py",
+    "scripts/review_output.py",
+)
 MAINTENANCE_REQUEST_VERSION = 2
 GENERATED_STATE_PREFIXES = (".career-state/", "outputs/", "control-plane/")
 SQLITE_SUFFIXES = (
@@ -45,7 +53,10 @@ def _normalise_relative_path(value: str) -> str:
     if path.is_absolute() or ".." in path.parts:
         raise ValueError(f"invalid maintenance path: {value}")
     normalised = path.as_posix()
-    if not normalised or not any(normalised.startswith(prefix) for prefix in CANONICAL_PREFIXES):
+    allowed = normalised in CANONICAL_FILES or any(
+        normalised.startswith(prefix) for prefix in CANONICAL_PREFIXES
+    )
+    if not normalised or not allowed:
         raise ValueError(f"path outside canonical maintenance allowlist: {value}")
     return normalised
 
@@ -99,7 +110,10 @@ def _path_blocker(root: Path, relative_path: str) -> str | None:
         for marker in FORBIDDEN_PATH_MARKERS
     ):
         return "sensitive_artifact_forbidden"
-    if not any(relative_path.startswith(prefix) for prefix in CANONICAL_PREFIXES):
+    if not (
+        relative_path in CANONICAL_FILES
+        or any(relative_path.startswith(prefix) for prefix in CANONICAL_PREFIXES)
+    ):
         return "outside_canonical_allowlist"
 
     candidate = root / Path(relative_path)

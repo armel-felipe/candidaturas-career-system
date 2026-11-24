@@ -465,6 +465,148 @@ def test_blocked_review_dispatches_scoped_repair_and_reenters_same_run(monkeypat
     assert any(item["node_id"] == "review_cv" and item["status"] == "validated" for item in result)
 
 
+def test_stale_analyze_recovery_dispatches_fresh_handoff_in_same_cycle(
+    monkeypatch, tmp_path
+):
+    """A recovered binding must not leave the run waiting forever."""
+    root = tmp_path / "applications"
+    database = Database(tmp_path / "career.db")
+    database.init_schema()
+    application_id = "stale-dispatch"
+    run_id = "run-stale-dispatch"
+    paths = paths_for(application_id, root=root)
+    paths.app_dir.mkdir(parents=True, exist_ok=True)
+    paths.job_description.write_text("Operations leadership\n", encoding="utf-8")
+    recovery_manifest = (
+        paths.cells_dir / run_id / "analyze_fit" / "2" / "manifest.json"
+    )
+    recovery_manifest.parent.mkdir(parents=True, exist_ok=True)
+    write_json(
+        recovery_manifest,
+        {
+            "kind": "cell_attempt_manifest",
+            "application_id": application_id,
+            "run_id": run_id,
+            "node_id": "analyze_fit",
+            "attempt": 2,
+            "status": "reserved",
+            "capabilities": {"read_paths": [], "write_paths": [str(paths.fit_map_draft)]},
+        },
+    )
+    handoff = paths.requests_dir / "cellular" / run_id / "analyze_fit" / "2.handoff.json"
+    handoff.parent.mkdir(parents=True, exist_ok=True)
+    handoff.write_text("{}", encoding="utf-8")
+
+    class FakeExecutor:
+        worker_id = "fresh-worker"
+
+        def __init__(self, database, **_kwargs):
+            self.database = database
+            self.agent_calls = 0
+
+        def ready_nodes(self, _run_id):
+            return ()
+
+        def recover_stale_external_attempt(self, _run_id, _node_id):
+            return {
+                "status": "awaiting_agent",
+                "run_id": run_id,
+                "node_id": "analyze_fit",
+                "next_attempt": 2,
+                "worker_id": self.worker_id,
+                "dispatchable": True,
+                "handoff_manifest_path": str(recovery_manifest),
+                "handoff_path": str(handoff),
+            }
+
+        def _load_run(self, _run_id):
+            return SimpleNamespace(
+                execution_mode="serial",
+                nodes=[
+                    SimpleNamespace(node_id="normalize_job"),
+                    SimpleNamespace(node_id="analyze_fit"),
+                ],
+            ), paths
+
+        def resume(self, _run_id):
+            return SimpleNamespace(
+                statuses={
+                    "normalize_job": "validated",
+                    "analyze_fit": "reserved",
+                }
+            )
+
+        @contextmanager
+        def keep_prepared_attempt_alive(self, _prepared):
+            yield {"failure": None}
+
+        def run_ready(self, _run_id):
+            return ()
+
+        def run_serial_stage(self, _run_id):
+            return ()
+
+        def is_terminal(self, _run_id):
+            return False
+
+    fake_executor = FakeExecutor(database)
+    monkeypatch.setattr(applications_v2, "V2_DIR", root)
+    monkeypatch.setattr(
+        "career.cells.executor.CellExecutor", lambda *args, **kwargs: fake_executor
+    )
+    monkeypatch.setattr(
+        applications_v2,
+        "_select_or_plan_cellular_run",
+        lambda *_args, **_kwargs: run_id,
+    )
+    monkeypatch.setattr(
+        applications_v2,
+        "_write_cellular_analyze_request",
+        lambda *_args, **_kwargs: (handoff, handoff),
+    )
+
+    def fake_analyze_agent(paths, prepared, **_kwargs):
+        fake_executor.agent_calls += 1
+        assert prepared.application_id == application_id
+        assert prepared.run_id == run_id
+        assert prepared.attempt == 2
+        paths.fit_map_draft.write_text('{"application_id":"stale-dispatch"}', encoding="utf-8")
+        return {"returncode": 0, "isolation": {"status": "ok"}}
+
+    monkeypatch.setattr(applications_v2, "_run_cellular_analyze_agent", fake_analyze_agent)
+    monkeypatch.setattr(
+        applications_v2,
+        "_load_config",
+        lambda: {**applications_v2.DEFAULT_CONFIG, "repair_max_attempts": 0},
+    )
+
+    try:
+        result = applications_v2._process_cellular_application(
+            {
+                "application_id": application_id,
+                "description": "Operations leadership",
+                "company": "Acme",
+                "role": "Operations Lead",
+                "status": "Fila Agente",
+                "_cellular_run_id": run_id,
+            },
+            options=SimpleNamespace(
+                workspace_owner="test-owner",
+                control_db_id="",
+                model="",
+                variant="",
+                release_workspace_lease=False,
+            ),
+            config={"repair_max_attempts": 0, "success_status": "CV pronto"},
+            database_path=database.db_path,
+        )
+    finally:
+        database.close()
+
+    assert fake_executor.agent_calls == 1
+    assert result == []
+
+
 def test_real_compose_repair_manifest_passes_cellular_context_guard(tmp_path):
     workspace = tmp_path / ".career-state"
     applications_root = workspace / "applications_v2"

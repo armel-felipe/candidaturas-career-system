@@ -21,7 +21,11 @@ from career.cells.capabilities import (
 from career.services import fit_map as fit_map_service
 from career.services import provenance as provenance_service
 from career.services.positioning_pack import artifact_claim_text, artifact_provenance, validate_positioning_pack
-from career.services.application_context import ApplicationPaths
+from career.services.application_context import ApplicationPaths, canonical_database
+from career.services.persistence.application_repository import (
+    ApplicationNotFoundError,
+    ApplicationRepository,
+)
 from career.utils import (
     ValidationFailure,
     ensure,
@@ -161,9 +165,88 @@ def build_current_cv_content(
         application_paths.fit_map,
         provenance_service.candidate_facts_revision(),
     )
+    synchronize_application_cv_language(
+        application_paths.application_id,
+        str(payload.get("metadata", {}).get("language") or ""),
+    )
     write_json(path, payload)
     validate_cv_content(path, application_paths=application_paths)
     return payload
+
+
+def synchronize_application_cv_language(
+    application_id: str,
+    content_language: str,
+    *,
+    database=None,
+) -> dict[str, str]:
+    """Align the SQLite application language with generated CV content."""
+    normalized = _normalize_content_language(content_language)
+    owned_database = database is None
+    db = database or canonical_database()
+    try:
+        record = ApplicationRepository(db).set_cv_language(application_id, normalized)
+        return {
+            "application_id": record.application_id,
+            "application_language": _normalize_application_language(record.cv_language),
+            "content_language": normalized,
+        }
+    finally:
+        if owned_database:
+            db.close()
+
+
+def validate_application_language_contract(
+    *,
+    application_id: str,
+    content_language: str,
+    output_name: str,
+    database=None,
+) -> dict[str, str]:
+    """Fail closed when SQLite, content metadata and filename disagree."""
+    normalized_content = _normalize_content_language(content_language)
+    name = str(output_name or "").strip().casefold()
+    has_english_suffix = name.endswith("_en.docx")
+    if has_english_suffix != (normalized_content == "en"):
+        raise ValidationFailure("cv_output_language_suffix_mismatch")
+    owned_database = database is None
+    db = database or canonical_database()
+    try:
+        try:
+            record = ApplicationRepository(db).resolve(application_id=application_id)
+        except ApplicationNotFoundError as exc:
+            raise ValidationFailure("cv_application_missing_from_control_plane") from exc
+        application_language = _normalize_application_language(record.cv_language)
+        if application_language != normalized_content:
+            raise ValidationFailure(
+                "cv_language_mismatch: "
+                f"application={application_language}, content={normalized_content}"
+            )
+        return {
+            "application_language": application_language,
+            "content_language": normalized_content,
+        }
+    finally:
+        if owned_database:
+            db.close()
+
+
+def _normalize_content_language(language: str) -> str:
+    normalized = str(language or "").strip()
+    if normalized == "en":
+        return normalized
+    if normalized == "pt-BR":
+        return normalized
+    raise ValidationFailure("cv_content_language_invalid")
+
+
+def _normalize_application_language(language: str) -> str:
+    normalized = str(language or "").strip().casefold()
+    if normalized in {"en", "english"}:
+        return "en"
+    if normalized in {"pt", "pt-br", "portuguese", "portugues"}:
+        return "pt-BR"
+    raise ValidationFailure("cv_application_language_invalid")
 
 
 def build_cv_content(
@@ -306,12 +389,14 @@ def _build_cv_payload(
     ensure(4 <= len(selected) <= 8, "cv_content_requires_between_4_and_8_experiences")
     is_en = (language or _cv_language(fit_map)) == "en"
     top8 = _top8_keywords(fit_map)
+    keyword_owners = _english_ats_keyword_owners(selected, top8)
     selected_with_bullets = [
         _materialize_experience(
             entry,
             job_family,
             language="en" if is_en else "pt-BR",
             ats_keywords=top8,
+            keyword_owners=keyword_owners,
         )
         for entry in selected
     ]
@@ -332,6 +417,7 @@ def _build_cv_payload(
     )
     education_list = _facts_education("en" if is_en else "pt-BR")
     candidate = _candidate_contact_facts()
+    experiences, experiencias = materialize_experience_aliases(selected_with_bullets)
     payload = {
         "metadata": {
             "kind": "cv_content",
@@ -357,35 +443,8 @@ def _build_cv_payload(
         "persona": _persona_name(fit_map),
         "summary": summary_text,
         "resumo": summary_text,
-        "experiences": [
-            {
-                "experience_id": exp["id"],
-                "evidence_id": _evidence_id(exp["id"], "experience"),
-                "role": exp["role"],
-                "company": exp["company"],
-                "period": exp["period"],
-                "bullets": [
-                    {
-                        "text": bullet,
-                        "experience_id": exp["id"],
-                        "evidence_id": _evidence_id(exp["id"], f"bullet:{index}"),
-                    }
-                    for index, bullet in enumerate(exp["bullets"])
-                ],
-            }
-            for exp in selected_with_bullets
-        ],
-        "experiencias": [
-            {
-                "experience_id": exp["id"],
-                "evidence_id": _evidence_id(exp["id"], "experience"),
-                "cargo": exp["role"],
-                "empresa": exp["company"],
-                "periodo": exp["period"],
-                "bullets": [bullet for bullet in exp["bullets"]],
-            }
-            for exp in selected_with_bullets
-        ],
+        "experiences": experiences,
+        "experiencias": experiencias,
         "education": list(education_list),
         "formacao": _facts_education("pt-BR"),
         "languages": _facts_languages("en" if is_en else "pt-BR"),
@@ -430,6 +489,11 @@ def validate_cv_content(
     ensure(metadata.get("job_fingerprint") == active.fingerprint, "cv_content_stale_for_active_job")
     ensure(str(metadata.get("cargo") or "").strip(), "cv_content_missing_cargo_metadata")
     ensure(str(metadata.get("empresa") or "").strip(), "cv_content_missing_empresa_metadata")
+    validate_application_language_contract(
+        application_id=application_paths.application_id,
+        content_language=str(metadata.get("language") or ""),
+        output_name=str(payload.get("output_name") or ""),
+    )
     mock_paths = {
         "cv_content": path,
         "fit_map": application_paths.fit_map,
@@ -521,6 +585,10 @@ def _top8_keywords(fit_map: dict[str, Any]) -> list[dict[str, Any]]:
     return entries[:8]
 
 
+_MAX_CV_EXPERIENCES = 8
+_TEMPORAL_GAP_TOLERANCE_MONTHS = 24
+
+
 def _experience_relevance_score(
     entry: dict[str, Any], keywords: list[dict[str, Any]]
 ) -> int:
@@ -549,9 +617,24 @@ def _experience_relevance_score(
 
 def _experience_matches_target(experience: dict[str, Any], target: str) -> bool:
     """Match company and role aliases used in FIT_MAP experience targets."""
+    # FIT_MAP targets use "/" either as an alternative separator ("A / B") or as a
+    # single company/title pair ("Scalina (Trifil) / Coordenador de Expedição").
+    # Try the full target first, then fall back to per-part alternatives.
+    if _experience_matches_target_exact(experience, target):
+        return True
     alternatives = [part.strip() for part in re.split(r"\s*/\s*", target) if part.strip()]
     if len(alternatives) > 1:
-        return any(_experience_matches_target(experience, part) for part in alternatives)
+        # "/" is a company/title pair when the whole target matches that way
+        # (e.g. "Scalina (Trifil) / Coordenador de Expedição"); otherwise the
+        # parts are independent alternative stories ("iFood — Head / iFood — Diretor").
+        collapsed = re.sub(r"\s*/\s*", " — ", target)
+        if _experience_matches_target_exact(experience, collapsed):
+            return True
+        return any(_experience_matches_target_exact(experience, part) for part in alternatives)
+    return False
+
+
+def _experience_matches_target_exact(experience: dict[str, Any], target: str) -> bool:
     target_norm = _normalize(target)
     project_scope = {
         "projeto entrega certa": {"trifil_sop"},
@@ -561,7 +644,7 @@ def _experience_matches_target(experience: dict[str, Any], target: str) -> bool:
             return str(experience.get("id") or "") in allowed_ids
     role = _normalize(str(experience.get("role") or ""))
     company_match = _experience_matches_company_reference(experience, target)
-    role_separator = re.search(r"\s[—–|-]\s|\|", target)
+    role_separator = re.search(r"\s[—–|-]\s|\||/", target)
     if role and role in target_norm:
         return bool(company_match or not role_separator)
     if not company_match:
@@ -573,7 +656,7 @@ def _experience_matches_target(experience: dict[str, Any], target: str) -> bool:
     if not role_separator:
         return True
 
-    target_role = re.split(r"\s*[—–|-]\s*|\|", target_norm, maxsplit=1)[-1]
+    target_role = re.split(r"\s*[—–|-]\s*|\||/", target_norm, maxsplit=1)[-1]
     target_titles = _role_title_groups(target_role)
     experience_titles = _role_title_groups(role)
     target_specific = _role_specific_terms(target_role)
@@ -588,7 +671,19 @@ def _experience_matches_target(experience: dict[str, Any], target: str) -> bool:
     experience_specific = _role_specific_terms(role)
     if target_titles.intersection(experience_titles) and not target_specific:
         return True
-    return bool(target_specific.intersection(experience_specific))
+    shared = target_specific.intersection(experience_specific)
+    if shared - _ROLE_GENERIC_TERMS:
+        return True
+    # Two roles that only share a generic domain word ("planning", "operations",
+    # "commercial") are the same role only when neither side adds a decisive
+    # term.  "Coordenador de Planejamento de Materiais" and "Coordenador de S&OP
+    # e Planejamento de Produção" share "planning" but each keeps its own term,
+    # so they are siblings, not the same story.  PT targets matched against EN
+    # roles ("Head de Operações" vs "Head of Operations") keep working because
+    # nothing decisive is left on either side.
+    target_residual = target_specific - _ROLE_GENERIC_TERMS
+    experience_residual = experience_specific - _ROLE_GENERIC_TERMS
+    return bool(shared) and not target_residual and not experience_residual
 
 
 def _experience_matches_company_reference(
@@ -626,7 +721,17 @@ _ROLE_TERM_ALIASES = {
     "s&op": "s&op",
     "sop": "s&op",
 }
-_ROLE_STOPWORDS = {"a", "as", "and", "da", "das", "de", "do", "dos", "e", "of", "o", "the"}
+_ROLE_STOPWORDS = {
+    "a", "as", "and", "da", "das", "de", "do", "dos", "of", "o", "the",
+    # Portuguese function words: they carry no role meaning and would otherwise
+    # look like a decisive residual term ("e" in "S&OP e Planejamento").
+    "e", "em", "na", "nas", "no", "nos", "ou", "para", "por", "com",
+}
+# Domain terms that are too broad to identify a specific role inside the same
+# employer.  "Coordenação de Planejamento de Materiais" and "Coordenação de S&OP
+# e Planejamento de Produção" share only "planning", which must not be enough to
+# treat two sibling experiences as the same story.
+_ROLE_GENERIC_TERMS = {"planning", "operations", "commercial"}
 
 
 def _role_title_groups(role: str) -> set[str]:
@@ -686,7 +791,7 @@ def _period_start_key(period: str) -> int:
 
 
 def _chronological_gaps(
-    experiences: list[dict[str, Any]], *, threshold_months: int = 36
+    experiences: list[dict[str, Any]], *, threshold_months: int = _TEMPORAL_GAP_TOLERANCE_MONTHS
 ) -> list[tuple[int, int, int]]:
     ordered = sorted(
         experiences,
@@ -710,8 +815,63 @@ def _experience_covers_gap(
     return start <= following_start and end >= previous_end
 
 
+def _foundational_experience_ids(facts: list[dict[str, Any]]) -> list[str]:
+    """Return the protected CV foundation: latest role plus canonical anchors."""
+    selectors = load_canonical_cv_facts().get("selectors", {})
+    configured = selectors.get("foundational_experience_ids", [])
+    configured_ids = [str(item) for item in configured if str(item).strip()]
+    latest = max(
+        facts,
+        key=lambda item: (
+            _period_end_key(str(item.get("period") or "")),
+            _period_start_key(str(item.get("period") or "")),
+            -int(item.get("order") or 999),
+        ),
+        default=None,
+    )
+    ordered_ids = ([str(latest["id"])] if latest else []) + configured_ids
+    available = {str(item.get("id") or "") for item in facts}
+    return list(dict.fromkeys(item_id for item_id in ordered_ids if item_id in available))
+
+
+def _experience_story_priority(
+    experience: dict[str, Any], story_companies: list[str]
+) -> int:
+    """Treat explicit FIT_MAP stories as narrative anchors during compression."""
+    if not story_companies:
+        return 0
+    for index, company in enumerate(story_companies):
+        if company and _experience_matches_company_reference(experience, company):
+            return len(story_companies) - index
+    return 0
+
+
+def _experience_selection_rank(
+    experience: dict[str, Any],
+    *,
+    keywords: list[dict[str, Any]],
+    story_companies: list[str],
+    bridge_ids: set[str],
+) -> tuple[int, int, int, int, int, int]:
+    """Rank optional entries while keeping narrative and temporal anchors stable."""
+    experience_id = str(experience.get("id") or "")
+    target_match = int(
+        any(
+            _experience_matches_target(experience, str(item.get("experiencia_alvo") or ""))
+            for item in keywords
+        )
+    )
+    return (
+        int(experience_id in bridge_ids),
+        _experience_story_priority(experience, story_companies),
+        target_match,
+        _experience_relevance_score(experience, keywords),
+        _period_end_key(str(experience.get("period") or "")),
+        -int(experience.get("order") or 999),
+    )
+
+
 def _select_experiences(fit_map: dict[str, Any]) -> list[dict[str, Any]]:
-    selected_ids: list[str] = []
     facts = _facts_experiences()
     story_companies = []
     stories = fit_map.get("historias_selecionadas", {}) if isinstance(fit_map.get("historias_selecionadas"), dict) else {}
@@ -719,52 +879,38 @@ def _select_experiences(fit_map: dict[str, Any]) -> list[dict[str, Any]]:
         story = stories.get(key)
         if isinstance(story, dict):
             story_companies.append(str(story.get("empresa") or ""))
-    targets = [str(item.get("experiencia_alvo") or "") for item in _top8_keywords(fit_map)]
+    keywords = _top8_keywords(fit_map)
+    targets = [str(item.get("experiencia_alvo") or "") for item in keywords]
+    foundational_ids = _foundational_experience_ids(facts)
+    selected_ids = list(foundational_ids)
+    relevant_ids: list[str] = []
     for entry in facts:
-        if any(
-            _experience_matches_company_reference(entry, company)
+        if entry["id"] in selected_ids:
+            continue
+        is_story = any(
+            _experience_matches_target(entry, company)
             for company in story_companies
             if company
-        ):
-            selected_ids.append(entry["id"])
-            continue
-        if any(_experience_matches_target(entry, target) for target in targets):
-            selected_ids.append(entry["id"])
-    # Fill a short list by relevance first and recency second. The old fixed
-    # fallback list promoted ``trifil_expedicao`` by position alone, even for
-    # unrelated vacancies, and could exclude a more suitable experience.
-    fallback_priority = load_canonical_cv_facts()["selectors"].get(
-        "fallback_experience_priority", []
-    )
-    fallback_rank = {
-        item_id: index for index, item_id in enumerate(fallback_priority)
-    }
-    remaining = [item for item in facts if item["id"] not in selected_ids]
-    has_target_keywords = any(
-        str(item.get("keyword") or "").strip()
-        for item in _top8_keywords(fit_map)
-    )
-    remaining.sort(
-        key=lambda item: (
-            -_experience_relevance_score(item, _top8_keywords(fit_map)),
-            item["order"],
-            fallback_rank.get(item["id"], len(fallback_rank)),
         )
-    )
-    if len(selected_ids) < 5:
-        for item in remaining:
-            relevance = _experience_relevance_score(item, _top8_keywords(fit_map))
-            if has_target_keywords and relevance <= 0 and len(selected_ids) >= 4:
-                break
-            if item["id"] not in selected_ids:
-                selected_ids.append(item["id"])
-            if len(selected_ids) >= 5:
-                break
+        is_target = any(_experience_matches_target(entry, target) for target in targets)
+        if is_story or is_target:
+            relevant_ids.append(entry["id"])
 
-    # Preserve career continuity when there is room in the CV.  Relevance
-    # remains the primary selector, but a gap longer than three years is a
-    # material omission when a canonical experience can cover it.
-    while len(selected_ids) < 8:
+    relevant_ids.sort(
+        key=lambda item_id: _experience_selection_rank(
+            next(item for item in facts if item["id"] == item_id),
+            keywords=keywords,
+            story_companies=story_companies,
+            bridge_ids=set(),
+        ),
+        reverse=True,
+    )
+    selected_ids.extend(relevant_ids)
+    bridge_ids: set[str] = set()
+
+    # Add chronological bridges between the protected/current block and the
+    # oldest relevant anchor. Gaps up to 24 months may remain after compression.
+    while True:
         selected = [item for item in facts if item["id"] in selected_ids]
         gaps = _chronological_gaps(selected)
         if not gaps:
@@ -782,16 +928,30 @@ def _select_experiences(fit_map: dict[str, Any]) -> list[dict[str, Any]]:
             key=lambda item: (
                 _period_end_key(str(item.get("period") or ""))
                 - _period_start_key(str(item.get("period") or "")),
-                _experience_relevance_score(item, _top8_keywords(fit_map)),
+                _experience_relevance_score(item, keywords),
                 -_period_start_key(str(item.get("period") or "")),
             ),
             reverse=True,
         )
         selected_ids.append(gap_candidates[0]["id"])
+        bridge_ids.add(gap_candidates[0]["id"])
 
+    optional_ids = [item_id for item_id in dict.fromkeys(selected_ids) if item_id not in foundational_ids]
+    optional = [item for item in facts if item["id"] in optional_ids]
+    available_slots = max(0, _MAX_CV_EXPERIENCES - len(foundational_ids))
+    optional.sort(
+        key=lambda item: _experience_selection_rank(
+            item,
+            keywords=keywords,
+            story_companies=story_companies,
+            bridge_ids=bridge_ids,
+        ),
+        reverse=True,
+    )
+    selected_ids = foundational_ids + [item["id"] for item in optional[:available_slots]]
     deduped = [item for item in facts if item["id"] in selected_ids]
     deduped.sort(key=lambda item: (-_period_end_key(str(item.get("period") or "")), item["order"]))
-    return deduped[:8]
+    return deduped[:_MAX_CV_EXPERIENCES]
 
 
 def _build_ats_coverage(
@@ -805,7 +965,7 @@ def _build_ats_coverage(
     for keyword_entry in top8:
         keyword = str(keyword_entry.get("keyword") or "").strip()
         target = _normalize(str(keyword_entry.get("experiencia_alvo") or ""))
-        scoped_ids = _PORTUGUESE_ATS_EXPERIENCE_SCOPE.get(_normalize(keyword), set())
+        scoped_ids = _ats_scope_ids(keyword)
         matching_indices = [
             index
             for index, experience in enumerate(selected)
@@ -824,11 +984,18 @@ def _build_ats_coverage(
             matching_indices = scoped_indices
         if not matching_indices:
             matching_indices = [0]
-        keyword_norm = _normalize(keyword)
+        keyword_candidates = [
+            _normalize(str(candidate))
+            for candidate in (keyword, *_keyword_translation_variants(keyword))
+            if str(candidate or "").strip()
+        ]
         matching_with_keyword = [
             index
             for index in matching_indices
-            if keyword_norm in _normalize(" ".join(selected[index]["bullets"]))
+            if any(
+                candidate in _normalize(" ".join(selected[index]["bullets"]))
+                for candidate in keyword_candidates
+            )
         ]
         match_index = (matching_with_keyword or matching_indices)[0]
         bullet_index = 0
@@ -886,6 +1053,48 @@ def _keyword_translation_variants(keyword: str) -> list[str]:
     return []
 
 
+def _portuguese_ats_key(keyword: str) -> str:
+    """Return the PT-BR clause key that covers a FIT_MAP keyword.
+
+    Drafts use the canonical English term from the keyword translation registry
+    (convention CV-030), while `_PORTUGUESE_ATS_CLAUSES` is indexed by the
+    normalized PT-BR wording. Resolve the canonical term first, then fall back
+    to every curated PT-BR variant so a canonical keyword still materializes its
+    defensible Portuguese clause instead of being reported as
+    `missing_unexplained`.
+    """
+    normalized = _normalize(keyword)
+    if normalized in _PORTUGUESE_ATS_CLAUSES:
+        return normalized
+    for variant in _keyword_translation_variants(keyword):
+        candidate = _normalize(variant)
+        if candidate in _PORTUGUESE_ATS_CLAUSES:
+            return candidate
+    return normalized
+
+
+def _english_ats_key(keyword: str) -> str:
+    """Return the English clause key for a canonical FIT_MAP keyword."""
+    normalized = _normalize(keyword)
+    if normalized in _ENGLISH_ATS_CLAUSES:
+        return normalized
+    for variant in _keyword_translation_variants(keyword):
+        candidate = _normalize(variant)
+        if candidate in _ENGLISH_ATS_CLAUSES:
+            return candidate
+    return normalized
+
+
+def _ats_scope_ids(keyword: str) -> set[str]:
+    """Resolve evidence ownership across the PT-BR and English clause maps."""
+    keys = {_portuguese_ats_key(keyword), _english_ats_key(keyword)}
+    scoped_ids: set[str] = set()
+    for key in keys:
+        scoped_ids.update(_PORTUGUESE_ATS_EXPERIENCE_SCOPE.get(key, set()))
+        scoped_ids.update(_ENGLISH_ATS_EXPERIENCE_SCOPE.get(key, set()))
+    return scoped_ids
+
+
 def _infer_job_family(fit_map: dict[str, Any]) -> str:
     tokens: list[str] = []
     for field in ("cargo", "empresa", "dor_central"):
@@ -912,6 +1121,7 @@ def _materialize_experience(
     *,
     language: str = "pt-BR",
     ats_keywords: list[dict[str, Any]] | None = None,
+    keyword_owners: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     if language == "en":
         role, scope, leverage, result = load_canonical_cv_facts()["localized_render_values"]["en"][entry["id"]]
@@ -927,7 +1137,9 @@ def _materialize_experience(
             "job_family": job_family,
         }
         if ats_keywords:
-            return _apply_defensible_english_ats_keywords(materialized, ats_keywords)
+            return _apply_defensible_english_ats_keywords(
+                materialized, ats_keywords, keyword_owners=keyword_owners
+            )
         return materialized
     leverage = entry.get("leverage") if isinstance(entry.get("leverage"), dict) else {}
     result = str(entry.get("result_bullet") or "").strip()
@@ -953,6 +1165,87 @@ def _materialize_experience(
     )
 
 
+def materialize_experience_aliases(
+    materialized: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Materialize both renderer aliases from one bullet-text source."""
+    experiences: list[dict[str, Any]] = []
+    experiencias: list[dict[str, Any]] = []
+    for exp in materialized:
+        bullets = [str(bullet) for bullet in exp.get("bullets", [])]
+        experience_id = str(exp["id"])
+        experiences.append(
+            {
+                "experience_id": experience_id,
+                "evidence_id": _evidence_id(experience_id, "experience"),
+                "role": exp["role"],
+                "company": exp["company"],
+                "period": exp["period"],
+                "bullets": [
+                    {
+                        "text": bullet,
+                        "experience_id": experience_id,
+                        "evidence_id": _evidence_id(experience_id, f"bullet:{index}"),
+                    }
+                    for index, bullet in enumerate(bullets)
+                ],
+            }
+        )
+        experiencias.append(
+            {
+                "experience_id": experience_id,
+                "evidence_id": _evidence_id(experience_id, "experience"),
+                "cargo": exp["role"],
+                "empresa": exp["company"],
+                "periodo": exp["period"],
+                "bullets": bullets,
+            }
+        )
+    return experiences, experiencias
+
+
+def validate_experience_alias_contract(payload: dict[str, Any]) -> None:
+    """Reject drift between the renderer alias and its compatibility projection."""
+    experiences = payload.get("experiences")
+    experiencias = payload.get("experiencias")
+    if not isinstance(experiences, list) or not isinstance(experiencias, list):
+        raise ValidationFailure("cv_experience_alias_missing")
+    if len(experiences) != len(experiencias):
+        raise ValidationFailure("cv_experience_alias_length_mismatch")
+    for index, (experience, experiencia) in enumerate(
+        zip(experiences, experiencias, strict=True), start=1
+    ):
+        if not isinstance(experience, dict) or not isinstance(experiencia, dict):
+            raise ValidationFailure(f"cv_experience_alias[{index}] must be an object")
+        if experience.get("experience_id") != experiencia.get("experience_id"):
+            raise ValidationFailure(f"cv_experience_alias[{index}].experience_id_mismatch")
+        en_bullets = experience.get("bullets")
+        pt_bullets = experiencia.get("bullets")
+        if not isinstance(en_bullets, list) or not isinstance(pt_bullets, list):
+            raise ValidationFailure(f"cv_experience_alias[{index}].bullets must be lists")
+        if len(en_bullets) != len(pt_bullets):
+            raise ValidationFailure(f"cv_experience_alias[{index}].bullet_count_mismatch")
+        for bullet_index, (en_bullet, pt_bullet) in enumerate(
+            zip(en_bullets, pt_bullets, strict=True), start=1
+        ):
+            if not isinstance(en_bullet, dict) or not isinstance(en_bullet.get("text"), str):
+                raise ValidationFailure(
+                    f"cv_experience_alias[{index}].experiences_bullet[{bullet_index}] must be an object"
+                )
+            if not isinstance(pt_bullet, str):
+                raise ValidationFailure(
+                    f"cv_experience_alias[{index}].experiencias_bullet[{bullet_index}] must be a string"
+                )
+            if not en_bullet["text"].strip() or not pt_bullet.strip():
+                raise ValidationFailure(
+                    f"cv_experience_alias[{index}].bullet[{bullet_index}] must be non-empty"
+                )
+            if en_bullet["text"] != pt_bullet:
+                raise ValidationFailure(
+                    f"cv_experience_alias[{index}].bullet[{bullet_index}] text_mismatch"
+                )
+
+
 def _ensure_quantified_result(result: str, experience_id: str) -> None:
     if not _contains_quantitative_result(result):
         raise ValidationFailure(
@@ -960,9 +1253,12 @@ def _ensure_quantified_result(result: str, experience_id: str) -> None:
         )
 
 
-def _contains_quantitative_result(text: str) -> bool:
+def _contains_quantitative_result(text: str, *, outcome_only: bool = False) -> bool:
     """Recognize the numeric evidence required by a concise result bullet."""
-    return bool(re.search(r"(?:R\$\s*\d|\b\d+(?:[.,]\d+)?\b)", text or ""))
+    outcome_pattern = r"(?:R\$\s*\d|\b\d+(?:[.,]\d+)?\s*(?:%|por cento))"
+    any_number_pattern = r"(?:R\$\s*\d|\b\d+(?:[.,]\d+)?\b)"
+    pattern = outcome_pattern if outcome_only else any_number_pattern
+    return bool(re.search(pattern, text or ""))
 
 
 def _select_leverage_text(leverage: dict[str, Any], job_family: str) -> str:
@@ -973,6 +1269,17 @@ def _select_leverage_text(leverage: dict[str, Any], job_family: str) -> str:
         if isinstance(value, str) and value.strip():
             return value.strip()
     return ""
+
+
+def _join_positioning_fragments(fragments: list[str]) -> str:
+    """Join positioning fragments keeping PT-BR grammar when a clause follows a semicolon."""
+    parts: list[str] = []
+    for index, fragment in enumerate(fragments):
+        text = fragment
+        if index and len(text) > 1 and text[0].isupper() and text[1].islower():
+            text = text[0].lower() + text[1:]
+        parts.append(text)
+    return "; ".join(parts)
 
 
 def _positioning_bullet(leverage: str, result: str, experience_id: str) -> str:
@@ -992,10 +1299,10 @@ def _positioning_bullet(leverage: str, result: str, experience_id: str) -> str:
         if not cleaned:
             continue
         lowered = cleaned.casefold()
-        if lowered.startswith(consequence_starts) or _contains_quantitative_result(cleaned):
+        if lowered.startswith(consequence_starts) or _contains_quantitative_result(cleaned, outcome_only=True):
             continue
         safe_fragments.append(cleaned)
-    positioning = "; ".join(safe_fragments).strip()
+    positioning = _join_positioning_fragments(safe_fragments).strip()
     if positioning and _normalize(positioning) != _normalize(result):
         return f"{positioning}."
     raise ValidationFailure(
@@ -1004,30 +1311,86 @@ def _positioning_bullet(leverage: str, result: str, experience_id: str) -> str:
 
 
 def _best_bullet_index(bullets: list[str], keyword: str) -> int:
-    keyword_norm = _normalize(keyword)
+    # Coverage must be read from the bullet that actually carries the keyword,
+    # including its curated PT-BR equivalent; otherwise a keyword covered by a
+    # translation variant is evaluated against bullet 0 and reported as
+    # `missing_unexplained` even though the reviewer counted it as covered.
+    candidates = [
+        _normalize(str(candidate))
+        for candidate in (keyword, *_keyword_translation_variants(keyword))
+        if str(candidate or "").strip()
+    ]
     for index, bullet in enumerate(bullets):
-        if keyword_norm in _normalize(bullet):
+        normalized = _normalize(bullet)
+        if any(candidate in normalized for candidate in candidates):
             return index
     return 0
 
 
 _ENGLISH_ATS_CLAUSES = {
     "sales operations": "Led Sales Operations across commercial planning, SDR, sales channels, and performance management.",
+    "e-commerce / marketplace": "Led E-commerce / Marketplace operations, connecting offer, demand, and customer experience at digital scale.",
+    "sales forecasting": "Ran the monthly Sales Forecasting cycle to align fleet, capacity, and budget allocation with demand.",
+    "sales compensation & variable pay": "Managed the Sales Compensation & Variable Pay process for the sales force, using quota attainment to calculate commissions and commercial incentives.",
     "inside sales": "Scaled Inside Sales through SDR pipeline management and daily conversion performance routines.",
     "commercial strategy": "Supported Commercial Strategy through pricing, sales-channel planning, and performance analysis.",
+    "key account management": "Positioned commercial planning for Key Account Management through sales channels, pricing, and SDR operations.",
+    "campaign management": "Applied Campaign Management through SDR pipeline routines, conversion dashboards, and delinquency campaigns.",
+    "client relationship management": "Drove Client Relationship Management with B2B accounts by connecting service, product, and data.",
+    "cross-functional collaboration": "Applied Cross-functional Collaboration across marketing, product, supply, and operations through an executive S&OP cadence.",
+    "roi analysis": "Used ROI Analysis to quantify commercial initiatives through campaign performance and conversion dashboards.",
     "business analytics": "Built Business Analytics routines that translated commercial data into executive decisions.",
     "commercial funnels": "Optimized commercial funnels through lead qualification, real-time monitoring, and disciplined follow-up.",
     "lead management": "Led lead management from intake and enrichment through distribution to sales teams.",
     "lead segmentation": "Applied lead segmentation to prioritize and distribute opportunities across sales teams.",
     "lead qualification": "Applied lead qualification based on data, funnel monitoring, and performance criteria.",
     "business transformation": "The work connected operating changes to business transformation.",
-    "operational excellence": "The cadence reinforced operational excellence through measurable trade-offs.",
+    "business strategy": "Connected the annual business strategy to operating goals and performance indicators.",
+    "strategic planning": "Applied strategic planning to translate business priorities into measurable commercial goals and operating routines.",
+    "business review": "Chaired the monthly executive business review covering demand, supply, cost, and service.",
+    "process governance": "Applied process governance through documented operating routines, ownership, and performance reviews.",
+    "executive reporting": "Structured executive reporting with operating indicators, variance analysis, and decision-ready summaries.",
+    "scenario analysis": "Used scenario analysis to compare capacity, cost, and service trade-offs before operating decisions.",
+    "business planning": "Connected business planning with annual goals, operating capacity, and budget priorities.",
+    "financial planning & analysis (fp&a)": "Owned Financial Planning & Analysis (FP&A) routines, connecting operating budgets, cost scenarios, and performance reviews.",
+    "budget management": "Owned Budget Management routines with operating budget reviews, variance follow-up, and corrective actions alongside business teams.",
+    "market intelligence": "Used market intelligence from channel performance, customer demand, and pricing signals to inform commercial decisions.",
+    "process improvement": "Applied process improvement to redesign operating routines, remove friction, and track performance across teams.",
+    "process optimization": "Applied process optimization by backing the redesign with tooling and automation so the new routine held without extra headcount.",
+    "decision automation": "Applied decision automation to routine operational decisions while preserving human review for exceptions.",
+    "automation with ai": "Applied AI automation to first-level customer contacts, routing complex cases to human teams.",
+    "saas operations": "Led SaaS operations across customer support, product interfaces, and service workflows.",
+    "operational excellence": "Applied operational excellence through operating indicators, governance routines, and structured corrective actions.",
     "operations management": "Led operations management across FieldOps, Payments, and New Business.",
     "service operations": "Led service operations across Support, CX, and Back Office.",
+    "customer experience": "Led Customer Experience operations across Support, product, and data.",
+    "large-scale operations": "Led large-scale operations across FieldOps, Payments, and New Business.",
+    "logistics operations": "Led logistics operations across fleet planning, coverage, and service levels.",
+    "warehouse operations": "Applied Warehouse Operations discipline to connect slotting logic, cycle counts, and dispatch flow, keeping inventory accuracy stable through volume swings.",
+    "logistics operations management": "Led logistics operations management across capacity, coverage, and service levels.",
+    "operational planning": "Applied operational planning through scenarios, capacity, and service trade-offs.",
+    "operations planning": "Applied operations planning through scenarios, capacity, and service trade-offs.",
+    "resource optimization": "Applied resource optimization by aligning capacity, fleet, and budget trade-offs.",
+    "project management": "Applied project management to platform migrations, dependencies, governance, and operating routines.",
+    "process automation": "Led process automation with human-centered AI to absorb first-level contacts and improve efficiency.",
+    "team leadership": "Built team leadership through operating routines, development, and accountability across teams.",
+    "cost reduction": "Drove cost reduction through budget, process, and operating trade-offs.",
+    "data analytics & sql": "Used Data Analytics & SQL with Databricks and operational dashboards to support decisions.",
+    "ai-driven support": "Applied AI-driven Support to absorb first-level contacts while preserving human judgment for complex cases.",
+    "customer support strategy": "Defined Customer Support Strategy across service routines, product interfaces, and back-office operations.",
+    "zendesk": "Implemented Zendesk as the central support platform, using workflows, macros, and escalation paths to run the operation.",
+    "people leadership": "Applied People Leadership across service, CX, and back-office teams through operating routines, development, and accountability.",
+    "technical escalation management": "Structured Technical Escalation Management for complex cases routed beyond first-level support.",
+    "regulated industry compliance": "Supported Regulated Industry Compliance through production controls, process validation, and documentation.",
+    "performance management": "Applied performance management through KPI reviews, operating indicators, and corrective actions.",
+    "kpi & performance management": "Applied KPI & Performance Management through monthly performance reviews, operating indicators, and corrective actions.",
+    "root cause analysis": "Applied Root Cause Analysis to recurring service signals, translating frontline issues into product and process fixes.",
+    "kpi definition and tracking": "Defined and tracked operational KPIs in real time, connecting service-level, cost, and demand indicators to daily decisions.",
+    "sla management": "Managed Service Level Agreements (SLAs) through service indicators, operating routines, and corrective actions.",
     "multi-location operations": "Coordinated multi-location operations through fleet planning and network expansion.",
     "digital conversion": "Drove digital conversion through an SDR pipeline and daily conversion dashboards.",
     "customer retention": "Connected service quality and customer retention to customer-operation routines.",
-    "operational efficiency": "Drove operational efficiency through an executive S&OP cadence, using scenarios and trade-offs to allocate fleet and budget.",
+    "operational efficiency": "Applied operational efficiency by sustaining service levels and cost discipline while the network absorbed volume growth and route changes.",
     "contribution margin": "Connected service operations to contribution margin through cost, quality, and back-office decisions.",
     "change management": "The rollout used change management to embed the new operating model.",
     "organizational design": "The redesign clarified organizational design as the operation scaled.",
@@ -1048,7 +1411,8 @@ _ENGLISH_ATS_CLAUSES = {
     "strategy operations": "The role connected strategy operations to day-to-day execution.",
     "sales & operations planning (s&op)": "Led Sales & Operations Planning (S&OP) across demand, supply, capacity, and service trade-offs.",
     "master production scheduling": "Connected master production scheduling with MRP validation and manufacturing capacity decisions.",
-    "capacity planning": "Coordinated capacity planning across production, logistics, and service-level requirements.",
+    "production planning": "Ran production planning and master scheduling across the finished-goods portfolio, setting frozen-period rules that stabilized the manufacturing plan.",
+    "capacity planning": "Coordinated capacity planning across demand, fleet, logistics, and service-level requirements.",
     "demand forecasting": "Used demand forecasting to align the operating plan with capacity, inventory, and service commitments.",
     "inventory management": "Led inventory management across finished goods, brands, and distribution channels.",
     "safety stock": "Managed safety stock policies to balance availability, working capital, and service levels.",
@@ -1061,12 +1425,111 @@ _ENGLISH_ATS_CLAUSES = {
     "on-time delivery": "Managed on-time delivery performance through OTIF and fill-rate operating indicators.",
     "infor erp": "Served as a key user for Infor ERP in materials and warehouse operations.",
     "data analysis": "Used data analysis with SQL, Excel/VBA, and operational dashboards to support planning decisions.",
+    "target setting": "Owned Target Setting by translating business priorities into measurable commercial goals broken down into owned actions with clear accountability.",
+    "business analysis": "Applied business analysis to translate market, funnel, and cost data into commercial decisions.",
+    "data-driven decision making": "Applied data-driven decision making to connect operating indicators with commercial and budget trade-offs.",
+    "coo operations": "Owned COO operations across field operations, payments, and new business, connecting strategy to daily execution.",
+    "cross-functional coordination": "Applied cross-functional coordination across marketing, product, supply, and operations to align priorities and trade-offs.",
+    "strategic projects management": "Applied strategic projects management to multi-team initiatives with measurable financial impact.",
+    "risk mitigation": "Applied risk mitigation through analytical deep-dives, operating scenarios, and corrective actions.",
+    "financial management operations": "Owned financial management operations through budget reviews, variance analysis, and corrective actions.",
+    "consensus building": "Drove consensus building across functions through transparent data, operating scenarios, and shared objectives.",
+    "ai workflow optimization": "Applied AI workflow optimization to absorb first-level demand and free the team for complex cases.",
+    "performance monitoring": "Built performance monitoring routines with real-time dashboards for conversion, cost, and service indicators.",
+    "kpi reporting": "Structured KPI reporting from definition to executive communication, with variance reading and corrective action.",
+    "sales intelligence": "Structured sales intelligence with market trends, channel performance, and pricing analysis for executive decisions.",
+    "product partnership": "Built a Product Partnership with the product team to prioritize logistics roadmap items and align operating needs.",
+    "roadmap prioritization": "Ran Roadmap Prioritization with Product on platform fixes and contact-rate reduction.",
+    "a/b testing": "Used A/B Testing on pricing and incentives to calibrate supply and demand.",
+    "experimentation": "Drove Experimentation on pricing and incentive models to right-size fleet and resources.",
+    "manufacturing operations": "Led manufacturing operations planning for a two-brand, multi-channel finished-goods portfolio.",
+    "lean manufacturing": "Applied lean manufacturing principles to warehousing and distribution processes to remove waste and improve flow.",
+    "kpi management": "Instituted KPI management routines with real-time operating indicators for service, cost, and quality.",
+    "budget control": "Owned budget control across fleet, logistics, and operating investments.",
+    "cost management": "Drove cost management through budget, process, and operating trade-offs.",
+}
+
+_ENGLISH_ATS_EXPERIENCE_SCOPE = {
+    # These mappings follow the FIT_MAP's selected-story evidence when the
+    # keyword's shorthand target points to an unselected alternative story.
+    "key account management": {"vivareal_planejamento_operacoes"},
+    "campaign management": {"vivareal_planejamento_operacoes"},
+    "client relationship management": {"wehandle_head_operacoes"},
+    "cross-functional collaboration": {"ifood_diretor_operacoes"},
+    "roi analysis": {"vivareal_planejamento_operacoes"},
+    "target setting": {"vivareal_planejamento_operacoes"},
+    "business analysis": {"trifil_inteligencia_comercial"},
+    "business strategy": {"ifood_diretor_operacoes"},
+    "strategic planning": {"vivareal_planejamento_operacoes"},
+    "process governance": {"ifood_diretor_operacoes", "trifil_sop"},
+    "executive reporting": {"ifood_diretor_operacoes"},
+    "scenario analysis": {"ifood_head_operacoes", "ifood_diretor_operacoes"},
+    "business planning": {"ifood_diretor_operacoes", "vivareal_planejamento_operacoes"},
+    "financial planning & analysis (fp&a)": {"ifood_diretor_operacoes"},
+    "budget management": {"ifood_diretor_operacoes"},
+    "market intelligence": {"trifil_inteligencia_comercial"},
+    "process improvement": {"vivareal_planejamento_operacoes", "wehandle_head_operacoes", "ifood_diretor_operacoes"},
+    "process optimization": {"wehandle_head_operacoes", "ifood_diretor_operacoes"},
+    "decision automation": {"wehandle_head_operacoes"},
+    "automation with ai": {"wehandle_head_operacoes"},
+    "saas operations": {"wehandle_head_operacoes"},
+    "business review": {"ifood_diretor_operacoes"},
+    "data-driven decision making": {"ifood_diretor_operacoes"},
+    "performance monitoring": {"ifood_head_operacoes"},
+    "kpi reporting": {"trifil_sop"},
+    "customer experience": {"wehandle_head_operacoes"},
+    "large-scale operations": {"ifood_diretor_operacoes"},
+    "logistics operations": {"ifood_diretor_operacoes"},
+    "warehouse operations": {"trifil_expedicao"},
+    "logistics operations management": {"ifood_diretor_operacoes"},
+    "operational planning": {"ifood_diretor_operacoes"},
+    "operations planning": {"ifood_diretor_operacoes"},
+    "resource optimization": {"ifood_head_operacoes"},
+    "project management": {"wehandle_head_operacoes", "ifood_diretor_operacoes", "trifil_sop"},
+    "process automation": {"wehandle_head_operacoes"},
+    "team leadership": {"vivareal_planejamento_operacoes", "ifood_diretor_operacoes"},
+    "cost reduction": {"ifood_diretor_operacoes", "vivareal_planejamento_operacoes"},
+    "data analytics & sql": {"ifood_head_operacoes", "vivareal_planejamento_operacoes"},
+    "ai-driven support": {"wehandle_head_operacoes"},
+    "customer support strategy": {"wehandle_head_operacoes"},
+    "zendesk": {"wehandle_head_operacoes"},
+    "people leadership": {"wehandle_head_operacoes", "ifood_diretor_operacoes"},
+    "technical escalation management": {"wehandle_head_operacoes"},
+    "regulated industry compliance": {"sanofi_operador_producao"},
+    "performance management": {"ifood_diretor_operacoes", "ifood_head_operacoes"},
+    "production planning": {"trifil_sop"},
+    "continuous improvement": {"trifil_sop"},
+    "operational excellence": {"trifil_sop", "ifood_diretor_operacoes"},
+    "capacity planning": {"ifood_diretor_operacoes", "trifil_sop"},
+    "sla management": {"wehandle_head_operacoes", "renault_cs"},
+    "sales forecasting": {"ifood_diretor_operacoes"},
+    "e-commerce / marketplace": {"ifood_head_operacoes", "ifood_diretor_operacoes"},
+    "sales compensation & variable pay": {"vivareal_planejamento_operacoes"},
+    "product partnership": {"ifood_diretor_operacoes"},
+    "roadmap prioritization": {"wehandle_head_operacoes"},
+    "a/b testing": {"ifood_head_operacoes"},
+    "experimentation": {"ifood_head_operacoes"},
+    "manufacturing operations": {"trifil_sop"},
+    "lean manufacturing": {"trifil_expedicao"},
+    "kpi management": {"wehandle_head_operacoes"},
+    "budget control": {"ifood_diretor_operacoes"},
+    "cost management": {"ifood_diretor_operacoes"},
+    "coo operations": {"ifood_diretor_operacoes"},
+    "cross-functional coordination": {"ifood_head_operacoes"},
+    "strategic projects management": {"ifood_head_operacoes"},
+    "risk mitigation": {"ifood_head_operacoes"},
+    "financial management operations": {"ifood_diretor_operacoes"},
+    "consensus building": {"ifood_diretor_operacoes"},
+    "ai workflow optimization": {"wehandle_head_operacoes"},
 }
 
 
 _PORTUGUESE_ATS_CLAUSES = {
     "logistica de ultima milha": "Liderei operações de logística de última milha (last mile), conectando cobertura geográfica, frota e nível de serviço.",
     "last mile": "Liderei operações de logística de última milha (last mile), conectando cobertura geográfica, frota e nível de serviço.",
+    "large-scale operations": "Liderei operações em larga escala com rituais de governança e indicadores executivos.",
+    "executive leadership": "Exerci liderança executiva no rito mensal com o C-level, traduzindo riscos em direcionais de decisão.",
+    "cross-functional leadership": "Exerci liderança transversal entre marketing, produto, supply e operação, alinhando trade-offs de custo e nível de serviço.",
     "gestao de p&l": "Atuei com Gestão de P&L na linha de custo logístico, usando alavancas operacionais e budget.",
     "otif": "Estruturei indicadores de OTIF e fill rate para acompanhar nível de serviço e planejamento integrado.",
     "tms": "Usei um roteirizador logístico proprietário, funcionalmente equivalente a um TMS de mercado, para apoiar rotas e entregas.",
@@ -1077,6 +1540,7 @@ _PORTUGUESE_ATS_CLAUSES = {
     "customer experience": "Liderei a operação de Customer Experience (CX), suporte e backoffice, conectando atendimento, produto e dados.",
     "gestao de customer experience": "Atuei na gestão de Customer Experience (CX), conectando atendimento, produto e dados.",
     "gestao de operacoes de atendimento": "Liderei a gestão de operações de atendimento com foco em escala, qualidade e eficiência.",
+    "service management": "Conduzi a gestão de serviços de atendimento com SLA, qualidade, custo e experiência do cliente como indicadores centrais.",
     "sla de atendimento": "Defini e acompanhei SLA de atendimento para orientar a operação e a experiência do cliente.",
     "csat (satisfacao do cliente)": "Acompanhei CSAT (satisfação do cliente) como indicador de qualidade da operação.",
     "autoatendimento e automacao": "Estruturei autoatendimento e automação para absorver contatos de primeiro nível.",
@@ -1108,6 +1572,40 @@ _PORTUGUESE_ATS_CLAUSES = {
     "governanca de dados": "Conectei atendimento, produto e dados com Governança de Dados para orientar a operação.",
     "analise de performance": "Acompanhei Análise de Performance com indicadores de qualidade, tempo e custo da operação.",
     "indicadores de contact center": "Estruturei Indicadores de Contact Center para acompanhar qualidade, SLA e experiência do cliente.",
+    "logistics operations": "Liderei as operações logísticas de ponta a ponta, conectando capacidade, cobertura geográfica e nível de serviço.",
+    "logistics operations management": "Liderei a gestão de operações logísticas de ponta a ponta, conectando capacidade, cobertura e nível de serviço.",
+    "order management": "Conduzi a gestão de pedidos do recebimento à expedição, integrando picking, packing e conferência em uma única operação.",
+    "logistics sla management": "Implantei a gestão de SLAs logísticos com indicadores de saturação de frota, tempo de entrega e frequência de pedidos.",
+    "gestao de cd / armazem": "Liderei a gestão de CD e armazém com endereçamento de estoque, inventário rotativo e coletores RF.",
+    "vendor management": "Conduzi a gestão de fornecedores e parceiros logísticos, com negociação, contratos e repactuação por performance.",
+    "supply chain management": "Atuei na gestão de supply chain integrando demanda, capacidade produtiva, estoque e outsourcing nacional e internacional.",
+    "e-commerce": "Atuei em operação de e-commerce e marketplace, conectando oferta, demanda e experiência em plataforma digital de alta escala.",
+    "production planning": "Coordenei o Planejamento de Produção e o plano mestre da companhia, definindo regras de alteração no período congelado do plano.",
+    "warehouse operations": "Liderei as Operações de Armazém com endereçamento, inventário rotativo e sistema visual de abastecimento do picking.",
+    "gestao de pessoas": "Liderei a gestão de pessoas da área, com definição de metas, avaliação de desempenho, planos de desenvolvimento e retenção de lideranças para sustentar o crescimento da operação.",
+    "gestao de processos": "Atuei na gestão de processos de ponta a ponta, com padronização de rotinas, documentação, indicadores e ciclos de melhoria contínua para dar previsibilidade à execução.",
+    "gestao de performance": "Estruturei a gestão de performance com metas por área, painel de indicadores e ritos de revisão de resultado para orientar as decisões operacionais.",
+    "reducao de custos": "Atuei em redução de custos com revisão de orçamento, repactuação de contratos e priorização de investimentos por retorno operacional.",
+    "projetos multifuncionais": "Conduzi projetos multifuncionais de ponta a ponta, com escopo, cronograma, responsáveis e captura de benefícios.",
+    "reportes executivos": "Conduzi reportes executivos com consolidação de indicadores, riscos e planos de ação para a decisão da alta gestão.",
+    "apresentacoes executivas": "Conduzi apresentações executivas ao board com cenários de receita e leitura de DRE.",
+    "gestao orcamentaria": "Conduzi a gestão orçamentária da operação, com cenários anuais, acompanhamento de desvios e planos de correção junto às áreas.",
+    "gestao da qualidade iso 9001": "Conduzi a gestão da qualidade sob ISO 9001, com controle de documentos, auditorias internas e tratamento de não conformidades para sustentar a conformidade do sistema.",
+    "gestao de stakeholders": "Exerci a gestão de stakeholders entre diretoria, áreas corporativas e lideranças de campo, alinhando prioridades e compromissos de entrega.",
+    "tomada de decisao orientada por dados": "Adotei tomada de decisão orientada por dados, conectando fontes operacionais, modelagem analítica e painéis de indicadores à agenda executiva.",
+    "estruturacao de operacoes do zero": "Assumi a Estruturação de operações do zero ao desenhar a área, os processos e os rituais que ainda não existiam na companhia.",
+    "melhoria de processos": "Apliquei melhoria de processos com redesenho de rotinas, padronização e priorização de melhorias junto às áreas parceiras.",
+    "colaboracao multifuncional": "Atuei em colaboração multifuncional com marketing, produto e operação, alinhando prioridades e trade-offs de execução.",
+    "analise de mercado": "Conduzi análise de mercado com leitura de tendências, concorrência e oportunidades comerciais para orientar decisões de portfólio e preço.",
+    "analise de cenarios": "Usei análise de cenários para comparar capacidade, custo e nível de serviço antes de decisões operacionais.",
+    "simulacao e modelagem": "Desenvolvi simulação e modelagem de cenários para dimensionar capacidade, custo e nível de serviço antes de decisões operacionais.",
+    "modelagem economico-financeira": "Conduzi modelagem econômico-financeira com análise de viabilidade, payback e cenário de resultado para decisão de investimento.",
+    "business case development": "Estruturei business case de investimento com cenário financeiro, payback e recomendação para aprovação da diretoria.",
+    "planejamento operacional": "Estruturei o planejamento operacional conectando capacidade, demanda e nível de serviço.",
+    "planos de negocio": "Estruturei business case de investimento com cenário financeiro, payback e recomendação para aprovação da diretoria.",
+    "lideranca de equipes": "Desenvolvi liderança de equipes por meio de metas, ritos de gestão e desenvolvimento de lideranças.",
+    "data-driven strategy": "Conduzi a estratégia comercial com abordagem data-driven, conectando indicadores de demanda, capacidade e resultado.",
+    "storytelling": "Estruturei storytelling de cenários para levar decisões de capacidade e custo à diretoria, com narrativa apoiada em dados.",
 }
 
 # Some FIT_MAP targets intentionally list alternative stories.  Keep the
@@ -1117,16 +1615,67 @@ _PORTUGUESE_ATS_CLAUSES = {
 _PORTUGUESE_ATS_EXPERIENCE_SCOPE = {
     "governanca operacional": {"ifood_diretor_operacoes"},
     "lideranca interfuncional": {"ifood_diretor_operacoes"},
+    "large-scale operations": {"ifood_diretor_operacoes"},
+    "executive leadership": {"ifood_diretor_operacoes"},
+    "cross-functional leadership": {"ifood_diretor_operacoes"},
     "automacao de processos": {"wehandle_head_operacoes"},
     "escalabilidade operacional": {"ifood_diretor_operacoes"},
     "otimizacao de processos": {"wehandle_head_operacoes"},
     "gestao de p&l": {"ifood_diretor_operacoes"},
+    "logistics operations": {"ifood_diretor_operacoes"},
+    "logistics operations management": {"ifood_diretor_operacoes"},
+    "vendor management": {"ifood_head_operacoes", "ifood_diretor_operacoes"},
+    "data-driven strategy": {"ifood_diretor_operacoes"},
+    "storytelling": {"ifood_diretor_operacoes"},
     "otif": {"trifil_sop"},
+    "simulacao e modelagem": {"ifood_head_operacoes"},
+    "modelagem economico-financeira": {"trifil_materiais"},
+    "service management": {"wehandle_head_operacoes"},
+    "business case development": {"trifil_materiais"},
     "tms": {"ifood_diretor_operacoes"},
+    "order management": {"trifil_expedicao"},
+    "logistics sla management": {"ifood_head_operacoes"},
     "desenvolvimento de liderancas": {"vivareal_planejamento_operacoes"},
     "excelencia operacional": {"trifil_sop"},
     "produtividade de picking": {"trifil_expedicao"},
+    "production planning": {"trifil_sop"},
+    "gestao de cd / armazem": {"trifil_expedicao"},
+    "supply chain management": {"trifil_sop"},
+    "e-commerce": {"ifood_head_operacoes", "ifood_diretor_operacoes"},
+    "warehouse operations": {"trifil_expedicao"},
+    "gestao de pessoas": {"vivareal_planejamento_operacoes"},
+    "gestao de performance": {"ifood_diretor_operacoes"},
+    "reducao de custos": {"ifood_diretor_operacoes"},
+    "gestao orcamentaria": {"ifood_diretor_operacoes"},
+    "gestao da qualidade iso 9001": {"sanofi_operador_producao", "essencis_analista_negocios"},
+    "gestao de stakeholders": {"vivareal_planejamento_operacoes"},
+    "tomada de decisao orientada por dados": {"ifood_head_operacoes"},
+    "gestao de processos": {"trifil_sop"},
+    "estruturacao de operacoes do zero": {"wehandle_head_operacoes"},
+    "melhoria de processos": {"wehandle_head_operacoes"},
+    "colaboracao multifuncional": {"ifood_diretor_operacoes"},
+    "analise de mercado": {"trifil_inteligencia_comercial"},
+    "analise de cenarios": {"ifood_head_operacoes"},
+    "planejamento operacional": {"ifood_head_operacoes", "ifood_diretor_operacoes"},
+    "planos de negocio": {"trifil_planejamento_materiais", "trifil_sop"},
+    "lideranca de equipes": {"vivareal_planejamento_operacoes", "ifood_diretor_operacoes"},
+    "projetos multifuncionais": {"trifil_sop"},
+    "reportes executivos": {"ifood_diretor_operacoes"},
+    "apresentacoes executivas": {"vivareal_planejamento_operacoes"},
 }
+
+BULLET2_MAX_CHARS = 520
+
+
+def _compact_bullet2(base: str, additions: str) -> str:
+    """Keep bullet 2 readable when several ATS clauses land in the same slot."""
+    combined = f"{base} {additions}".strip()
+    if len(combined) <= BULLET2_MAX_CHARS:
+        return combined
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", base) if part.strip()]
+    if len(sentences) > 1:
+        combined = f"{sentences[0]} {additions}".strip()
+    return combined
 
 
 def _apply_defensible_portuguese_ats_keywords(
@@ -1146,35 +1695,88 @@ def _apply_defensible_portuguese_ats_keywords(
     for item in sorted(keywords, key=lambda value: int(value.get("prioridade") or 999)):
         keyword = str(item.get("keyword") or "").strip()
         target = _normalize(str(item.get("experiencia_alvo") or ""))
-        phrase = _PORTUGUESE_ATS_CLAUSES.get(_normalize(keyword))
+        clause_key = _portuguese_ats_key(keyword)
+        phrase = _PORTUGUESE_ATS_CLAUSES.get(clause_key)
         if not keyword or not phrase or not target:
             continue
-        scoped_experiences = _PORTUGUESE_ATS_EXPERIENCE_SCOPE.get(_normalize(keyword))
+        scoped_experiences = _PORTUGUESE_ATS_EXPERIENCE_SCOPE.get(clause_key)
         if scoped_experiences and str(experience.get("id") or "") not in scoped_experiences:
             continue
         if not scoped_experiences and not _experience_matches_target(experience, target):
             continue
-        if _normalize(keyword) in _normalize(current_text):
+        # A keyword already covered by its canonical wording or by a curated
+        # PT-BR variant must not receive another clause: the reviewer counts the
+        # variant as coverage, and stacking clauses turns bullet 2 into an
+        # unreadable keyword dump.
+        if any(
+            _normalize(str(candidate)) in _normalize(current_text)
+            for candidate in (keyword, *_keyword_translation_variants(keyword))
+            if str(candidate or "").strip()
+        ):
             continue
-        if _contains_quantitative_result(phrase):
+        expected_slot = str(item.get("bullet_sugerido") or "").strip().casefold()
+        if expected_slot == "consegui" and len(bullets) > 2:
+            applicable_bullet3.append(phrase)
+        elif expected_slot == "utilizando":
+            applicable_bullet2.append(phrase)
+        elif _contains_quantitative_result(phrase):
             applicable_bullet3.append(phrase)
         else:
             applicable_bullet2.append(phrase)
         current_text = f"{current_text} {phrase}"
 
     if applicable_bullet2:
-        additions = " ".join(applicable_bullet2)
-        bullets[1 if len(bullets) > 1 else 0] = (
-            f"{bullets[1 if len(bullets) > 1 else 0].rstrip()} {additions}"
-        )
+        slot = 1 if len(bullets) > 1 else 0
+        bullets[slot] = _compact_bullet2(bullets[slot], " ".join(applicable_bullet2))
     if applicable_bullet3 and len(bullets) > 2:
         bullets[2] = f"{bullets[2].rstrip()} {' '.join(applicable_bullet3)}"
     updated["bullets"] = bullets
     return updated
 
 
+def _english_ats_keyword_owners(
+    selected: list[dict[str, Any]], keywords: list[dict[str, Any]]
+) -> dict[str, str]:
+    """Resolve a single owning experience per English ATS keyword.
+
+    A keyword used to be applied to every scoped experience, which stacked
+    near-duplicate clauses inside one bullet when the FIT_MAP pointed several
+    keywords at the same story. The FIT_MAP target wins; otherwise the most
+    recent scoped story in the CV owns the keyword.
+    """
+    owners: dict[str, str] = {}
+    for item in keywords:
+        keyword = str(item.get("keyword") or "").strip()
+        if not keyword:
+            continue
+        clause_key = _english_ats_key(keyword)
+        if clause_key not in _ENGLISH_ATS_CLAUSES:
+            continue
+        target = str(item.get("experiencia_alvo") or "").strip()
+        owner = ""
+        if target:
+            for entry in selected:
+                if _experience_matches_target(entry, target):
+                    owner = str(entry.get("id") or "")
+                    break
+        if not owner:
+            scoped = _ENGLISH_ATS_EXPERIENCE_SCOPE.get(clause_key)
+            if scoped:
+                for entry in selected:
+                    entry_id = str(entry.get("id") or "")
+                    if entry_id in scoped:
+                        owner = entry_id
+                        break
+        if owner:
+            owners[keyword] = owner
+    return owners
+
+
 def _apply_defensible_english_ats_keywords(
-    experience: dict[str, Any], keywords: list[dict[str, Any]]
+    experience: dict[str, Any],
+    keywords: list[dict[str, Any]],
+    *,
+    keyword_owners: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Add only targeted, evidence-backed ATS wording to an English CV.
 
@@ -1191,12 +1793,25 @@ def _apply_defensible_english_ats_keywords(
     for item in sorted(keywords, key=lambda value: int(value.get("prioridade") or 999)):
         keyword = str(item.get("keyword") or "").strip()
         target = _normalize(str(item.get("experiencia_alvo") or ""))
-        phrase = _ENGLISH_ATS_CLAUSES.get(_normalize(keyword))
+        clause_key = _english_ats_key(keyword)
+        phrase = _ENGLISH_ATS_CLAUSES.get(clause_key)
         if not keyword or not phrase or not target:
             continue
-        if not _experience_matches_target(experience, target):
-            continue
-        if _normalize(keyword) in _normalize(current_text):
+        owner = (keyword_owners or {}).get(keyword)
+        if owner:
+            if owner != str(experience.get("id") or ""):
+                continue
+        else:
+            scoped_experiences = _ENGLISH_ATS_EXPERIENCE_SCOPE.get(clause_key)
+            if scoped_experiences and str(experience.get("id") or "") not in scoped_experiences:
+                continue
+            if not scoped_experiences and not _experience_matches_target(experience, target):
+                continue
+        if any(
+            _normalize(str(candidate)) in _normalize(current_text)
+            for candidate in (keyword, *_keyword_translation_variants(keyword))
+            if str(candidate or "").strip()
+        ):
             continue
         if _contains_quantitative_result(phrase):
             applicable_bullet3.append(phrase)
@@ -1715,12 +2330,18 @@ def _validate_trusted_renderer_values(
         raise ValidationFailure("CV canonical evidence experience selection is invalid")
     selected = [catalog[item_id] for item_id in ids]
     family = str(metadata.get("job_family") or "operations")
+    keyword_owners = (
+        _english_ats_keyword_owners(selected, _top8_keywords(fit_map))
+        if isinstance(fit_map, dict)
+        else {}
+    )
     materialized = [
         _materialize_experience(
             item,
             family,
             language=language,
             ats_keywords=_top8_keywords(fit_map),
+            keyword_owners=keyword_owners,
         )
         for item in selected
     ]
@@ -1801,7 +2422,11 @@ def _english_period(period: str) -> str:
     translated = period
     for source, target in months.items():
         translated = re.sub(rf"\b{source}(?=/|\s)", target, translated, flags=re.IGNORECASE)
-    return translated.replace("Atual", "Present").replace("/", " ")
+    return (
+        translated.replace("Atual", "Present")
+        .replace("/", " ")
+        .replace(" a ", " to ")
+    )
 
 
 def _experience_source_locator(experience_id: str) -> str:

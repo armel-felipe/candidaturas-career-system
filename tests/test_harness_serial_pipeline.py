@@ -31,6 +31,28 @@ class _PlanFailureDatabase(_FakeDatabase):
         return super().fetch_one(query, params)
 
 
+def _write_local_serial_plan(root: Path, application_id: str, run_id: str) -> None:
+    plan_path = (
+        root
+        / ".career-state"
+        / "applications_v2"
+        / application_id
+        / "plans"
+        / f"{run_id}.json"
+    )
+    plan_path.parent.mkdir(parents=True, exist_ok=True)
+    plan_path.write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "application_id": application_id,
+                "execution_mode": "serial",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_package_pipeline_starts_serial_plan_and_runs_once_per_continuation(
     tmp_path: Path, monkeypatch
 ):
@@ -47,6 +69,7 @@ def test_package_pipeline_starts_serial_plan_and_runs_once_per_continuation(
                 "application_id": "app-serial",
                 "status": "planned",
             }
+            _write_local_serial_plan(tmp_path, "app-serial", "run_serial_1")
             return type("Completed", (), {
                 "returncode": 0,
                 "stdout": json.dumps({"status": "planned", "run_id": "run_serial_1"}),
@@ -121,6 +144,9 @@ def test_plan_failure_adopts_newly_persisted_serial_run_without_duplicate_plan(
                 "status": "running",
                 "graph_json": json.dumps({"execution_mode": "serial"}),
             }
+            _write_local_serial_plan(
+                tmp_path, "app-rappi", "run_persisted_before_failure"
+            )
             return type("Completed", (), {
                 "returncode": 1,
                 "stdout": "",
@@ -166,6 +192,7 @@ def test_serial_worker_drains_ready_stage_until_seal(tmp_path: Path, monkeypatch
         "status": "planned",
         "graph_json": json.dumps({"execution_mode": "serial"}),
     }
+    _write_local_serial_plan(tmp_path, "app-drain", "run_serial_drain")
     calls = []
 
     def fake_run(command, **kwargs):
@@ -298,6 +325,84 @@ def test_shared_latest_run_without_local_plan_is_not_reused(tmp_path: Path, monk
     assert calls[1][2] == "applications:run"
 
 
+def test_shared_latest_run_without_local_application_tree_is_not_reused(
+    tmp_path: Path, monkeypatch
+):
+    """A missing local application tree must not make a shared run local."""
+    supervisor = HarnessSupervisor.__new__(HarnessSupervisor)
+    supervisor.root = tmp_path
+    supervisor.db = _FakeDatabase()
+    supervisor.db.latest = {
+        "run_id": "run_from_bot02",
+        "application_id": "app-shared",
+        "status": "running",
+        "graph_json": json.dumps({"execution_mode": "serial"}),
+    }
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        if command[2] == "applications:plan":
+            plan_path = (
+                tmp_path
+                / ".career-state"
+                / "applications_v2"
+                / "app-shared"
+                / "plans"
+                / "run_from_bot01.json"
+            )
+            plan_path.parent.mkdir(parents=True)
+            plan_path.write_text(
+                json.dumps(
+                    {
+                        "run_id": "run_from_bot01",
+                        "application_id": "app-shared",
+                        "execution_mode": "serial",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            supervisor.db.latest = {
+                "run_id": "run_from_bot01",
+                "application_id": "app-shared",
+                "status": "planned",
+                "graph_json": json.dumps({"execution_mode": "serial"}),
+            }
+            return type("Completed", (), {
+                "returncode": 0,
+                "stdout": json.dumps({"status": "planned", "run_id": "run_from_bot01"}),
+                "stderr": "",
+            })()
+        return type("Completed", (), {
+            "returncode": 0,
+            "stdout": json.dumps(
+                {
+                    "status": "running",
+                    "run_id": "run_from_bot01",
+                    "execution_mode": "serial",
+                    "serial_stage": {"stage": "analyze", "status": "awaiting_agent"},
+                }
+            ),
+            "stderr": "",
+        })()
+
+    monkeypatch.setattr(
+        "career.services.harness_supervisor.subprocess.run", fake_run
+    )
+
+    result = supervisor._run_serial_package_base(
+        requested_steps=["cv", "notion"],
+        application_id="app-shared",
+        model=None,
+        variant=None,
+    )
+
+    assert result["status"] == "awaiting_agent"
+    assert result["run_id"] == "run_from_bot01"
+    assert calls[0][2] == "applications:plan"
+    assert calls[1][2] == "applications:run"
+
+
 def test_serial_run_failure_preserves_cli_stdout_for_diagnosis(tmp_path: Path, monkeypatch):
     supervisor = HarnessSupervisor.__new__(HarnessSupervisor)
     supervisor.root = tmp_path
@@ -308,6 +413,7 @@ def test_serial_run_failure_preserves_cli_stdout_for_diagnosis(tmp_path: Path, m
         "status": "running",
         "graph_json": json.dumps({"execution_mode": "serial"}),
     }
+    _write_local_serial_plan(tmp_path, "app-failure-details", "run-failure-details")
     monkeypatch.setattr(
         "career.services.harness_supervisor.subprocess.run",
         lambda command, **kwargs: type(
@@ -362,6 +468,7 @@ def test_concurrent_serial_continuations_create_one_plan_and_run(
                     "status": "planned",
                     "graph_json": json.dumps({"execution_mode": "serial"}),
                 }
+                _write_local_serial_plan(tmp_path, "app-concurrent", "run_concurrent")
         time.sleep(0.05)
         if command[2] == "applications:plan":
             return type("Completed", (), {

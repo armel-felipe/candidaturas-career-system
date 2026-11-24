@@ -119,6 +119,14 @@ function cleanText(value) {
     .trim();
 }
 
+const LOGIN_WALL_MARKER_RE = /Sign in|Entrar|Join LinkedIn|Cadastre-se|Security verification|verificação de segurança/i;
+const VACANCY_MARKER_RE = /About the job|Sobre a vaga|Descrição da vaga|Responsabilidades|Requirements|Requisitos/i;
+
+function descriptionLooksLikeLoginWall(description) {
+  const sample = cleanText(description).slice(0, 1000);
+  return LOGIN_WALL_MARKER_RE.test(sample) && !VACANCY_MARKER_RE.test(sample);
+}
+
 function firstMatch(text, patterns) {
   for (const pattern of patterns) {
     const match = text.match(pattern);
@@ -180,8 +188,7 @@ async function hasLoginWall(page) {
   const url = page.url();
   if (/\/login|checkpoint|authwall|uas\/login/i.test(url)) return true;
   const body = cleanText(await page.locator("body").innerText({ timeout: 10000 }).catch(() => ""));
-  return /Sign in|Entrar|Join LinkedIn|Cadastre-se|Security verification|verificação de segurança/i.test(body)
-    && !/About the job|Sobre a vaga|Descrição da vaga|Responsabilidades/i.test(body);
+  return descriptionLooksLikeLoginWall(body);
 }
 
 async function extractJob(page, args) {
@@ -644,7 +651,7 @@ async function main() {
     if (!job.description || job.description.length < 300) {
       throw new Error("Não foi possível extrair uma descrição substantiva da vaga.");
     }
-    if (/Sign in|Entrar|Join LinkedIn|Cadastre-se|Security verification|verificação de segurança/i.test(job.description.slice(0, 1000))) {
+    if (descriptionLooksLikeLoginWall(job.description)) {
       throw new Error("O texto extraído parece ser login/verificação, não a descrição da vaga.");
     }
 
@@ -669,10 +676,14 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(JSON.stringify({
-    ok: false,
-    error: error.message,
-  }, null, 2));
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(JSON.stringify({
+      ok: false,
+      error: error.message,
+    }, null, 2));
+    process.exit(1);
+  });
+}
+
+module.exports = { descriptionLooksLikeLoginWall };

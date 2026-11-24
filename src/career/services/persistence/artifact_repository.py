@@ -15,6 +15,12 @@ from career.services.persistence.application_repository import (
     ApplicationNotFoundError,
     ApplicationRepository,
 )
+from career.services.persistence.path_portability import (
+    canonical_artifact_path,
+    current_profile_name,
+    resolve_artifact_path,
+)
+from career.paths import ROOT
 from career.utils import ValidationFailure, sha256_file, sha256_text, utc_now_iso
 
 
@@ -65,10 +71,18 @@ class ValidationResult:
 
 
 class ArtifactRepository:
-    def __init__(self, database: Database) -> None:
+    def __init__(
+        self,
+        database: Database,
+        *,
+        workspace_root: Path | None = None,
+        profile_name: str | None = None,
+    ) -> None:
         self.database = database
         self._schema_ready = False
         self._applications = ApplicationRepository(database)
+        self.workspace_root = (workspace_root or ROOT).expanduser().resolve()
+        self.profile_name = profile_name or current_profile_name()
 
     def register(
         self,
@@ -137,7 +151,16 @@ class ArtifactRepository:
             raise ValueError(
                 "positioning story and claim dependencies require candidate evidence reference"
             )
-        path_text = str(resolved_path) if resolved_path is not None else None
+        path_text = (
+            canonical_artifact_path(
+                resolved_path,
+                root=self.workspace_root,
+                profile_name=self.profile_name,
+                expected_hash=content_hash,
+            )
+            if resolved_path is not None
+            else None
+        )
 
         existing = self._find_existing(
             application_id=application_id,
@@ -327,7 +350,11 @@ class ArtifactRepository:
                 stored_hash=artifact.content_hash,
                 current_hash=None,
             )
-        path = Path(artifact.path)
+        path = resolve_artifact_path(
+            artifact.path,
+            root=self.workspace_root,
+            expected_hash=artifact.content_hash,
+        )
         if not path.is_file():
             return ValidationResult(
                 artifact_id=artifact.artifact_id,
@@ -387,8 +414,19 @@ class ArtifactRepository:
         CvReviewReportSchema(report).validate()
         if report.get("approved_for_delivery") is not True:
             raise ValueError("approved review report is required before publishing artifact")
-        artifact_path = str(Path(str(report["artifact"])).resolve())
-        if artifact.path != artifact_path:
+        artifact_path = canonical_artifact_path(
+            Path(str(report["artifact"])),
+            root=self.workspace_root,
+            profile_name=self.profile_name,
+            expected_hash=artifact.content_hash,
+        )
+        stored_artifact_path = canonical_artifact_path(
+            Path(str(artifact.path)),
+            root=self.workspace_root,
+            profile_name=self.profile_name,
+            expected_hash=artifact.content_hash,
+        )
+        if stored_artifact_path != artifact_path:
             raise ValueError("approved review report points to a different artifact path")
         reviewed_artifact_hash = self._required_sha256(
             report.get("artifact_sha256"),
@@ -450,13 +488,26 @@ class ArtifactRepository:
                 """,
                 (
                     receipt_id,
-                    str(report_path),
+                    canonical_artifact_path(
+                        report_path,
+                        root=self.workspace_root,
+                        profile_name=self.profile_name,
+                        expected_hash=report_hash,
+                    ),
                     report_hash,
                     created_at,
                     artifact.artifact_id,
                 ),
             )
-        return self._load_record(artifact.artifact_id)
+        published = self._load_record(artifact.artifact_id)
+        from career.services.applications_v2 import synchronize_application_projection
+
+        synchronize_application_projection(
+            published.application_id,
+            self.database,
+            workspace_root=self.workspace_root,
+        )
+        return published
 
     def _provenance_error(
         self,
@@ -583,7 +634,11 @@ class ArtifactRepository:
             return "missing_review_provenance"
         if ("validation_receipt", artifact.review_receipt_id) not in dependency_pairs:
             return "missing_review_receipt_dependency"
-        report_path = Path(artifact.review_report_path)
+        report_path = resolve_artifact_path(
+            artifact.review_report_path,
+            root=self.workspace_root,
+            expected_hash=artifact.review_report_hash,
+        )
         if not report_path.is_file():
             return "review_report_missing"
         if sha256_file(report_path) != artifact.review_report_hash:
@@ -850,7 +905,17 @@ class ArtifactRepository:
             application_id=str(data["application_id"]),
             kind=str(data["kind"]),
             run_id=_optional_str(data.get("run_id")),
-            path=_optional_str(data.get("path")),
+            path=(
+                str(
+                    resolve_artifact_path(
+                        str(data["path"]),
+                        root=self.workspace_root,
+                        expected_hash=str(data["content_hash"]),
+                    )
+                )
+                if data.get("path")
+                else None
+            ),
             content_hash=str(data["content_hash"]),
             mime_type=_optional_str(data.get("mime_type")),
             size_bytes=int(data.get("size_bytes") or 0),
@@ -858,7 +923,17 @@ class ArtifactRepository:
             source_revision_id=str(data["source_revision_id"]),
             positioning_revision_id=_optional_str(data.get("positioning_revision_id")),
             review_receipt_id=_optional_str(data.get("review_receipt_id")),
-            review_report_path=_optional_str(data.get("review_report_path")),
+            review_report_path=(
+                str(
+                    resolve_artifact_path(
+                        str(data["review_report_path"]),
+                        root=self.workspace_root,
+                        expected_hash=_optional_str(data.get("review_report_hash")),
+                    )
+                )
+                if data.get("review_report_path")
+                else None
+            ),
             review_report_hash=_optional_str(data.get("review_report_hash")),
             status=str(data["status"]),
             created_at=str(data["created_at"]),

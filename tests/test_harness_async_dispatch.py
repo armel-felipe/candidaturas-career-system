@@ -15,7 +15,7 @@ import telegram_harness_adapter as adapter
 from reconcile_harness_dispatches import reconcile_dispatches
 from career.services.application_context import canonical_database
 from career.services.harness_command_store import HarnessCommandStore
-from career.utils import write_json
+from career.utils import read_json, write_json
 
 
 class _FakeWorkerProcess:
@@ -141,6 +141,28 @@ def test_dispatch_persists_idempotent_command_before_starting_worker(tmp_path, m
     assert replay["command_id"] == first["command_id"]
     assert command["application_id"] == "app-1"
     assert command["profile_id"] == "vagas_bot_01"
+
+
+def test_dispatch_runs_active_stall_watchdog_before_enqueuing(monkeypatch, tmp_path):
+    calls = []
+
+    def diagnose(self, **kwargs):
+        calls.append(kwargs)
+        return {"status": "completed", "diagnosed": 0, "commands": []}
+
+    monkeypatch.setattr(HarnessCommandStore, "diagnose_stalled", diagnose)
+    monkeypatch.setattr(
+        adapter.subprocess,
+        "Popen",
+        lambda command, **kwargs: _FakeWorkerProcess(command, **kwargs),
+    )
+
+    result = adapter.dispatch_harness_job(
+        _payload(message_id="watchdog-m1"), root=tmp_path
+    )
+
+    assert result["status"] == "awaiting_agent"
+    assert calls == [{"stale_after_seconds": 300, "limit": 100}]
 
 
 def test_response_cache_key_isolated_by_profile_and_session(tmp_path):
@@ -388,6 +410,47 @@ def test_context_hook_dispatches_without_executing_pipeline(monkeypatch, capsys,
     assert captured["payload"]["session_id"] == "session-1"
 
 
+def test_context_hook_forwards_conversation_history_to_worker(monkeypatch, capsys, tmp_path):
+    captured = {}
+
+    def fake_dispatch(payload):
+        captured["payload"] = payload
+        return {
+            "status": "awaiting_agent",
+            "message_id": payload["message_id"],
+            "request_id": payload["message_id"],
+            "worker_started": True,
+        }
+
+    monkeypatch.setattr(hook, "ROOT", tmp_path)
+    monkeypatch.setattr(hook, "dispatch_harness_job", fake_dispatch, raising=False)
+    monkeypatch.setattr(
+        hook,
+        "application_context_service",
+        type("Context", (), {"profile_id_from_env": staticmethod(lambda: "vagas_bot_01")}),
+    )
+    history = [
+        {"role": "user", "content": "analise a vaga 625"},
+        {"role": "assistant", "content": "A análise foi concluída."},
+    ]
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        io.StringIO(json.dumps({
+            "session_id": "session-1",
+            "extra": {
+                "user_message": "pode gerar o CV",
+                "turn_id": "turn-2",
+                "conversation_history": history,
+            },
+        })),
+    )
+
+    assert hook.main() == 0
+    capsys.readouterr()
+    assert captured["payload"]["conversation_history"] == history
+
+
 def test_context_hook_failure_still_emits_complete_block_envelope(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(hook, "ROOT", tmp_path)
     monkeypatch.setattr(hook, "should_intercept", lambda _message: True)
@@ -629,6 +692,38 @@ def test_worker_persists_system_exit_as_terminal_blocked_result(tmp_path, monkey
     assert not (dispatch_dir / "lease.json").exists()
 
 
+def test_worker_heartbeat_publishes_progress_and_renews_command_claim(tmp_path):
+    dispatch_dir = tmp_path / ".career-state" / "harness" / "dispatches" / "job"
+    dispatch_dir.mkdir(parents=True)
+    write_json(
+        dispatch_dir / "status.json",
+        {"status": "running", "message_id": "m1", "heartbeat_count": 0},
+    )
+    write_json(
+        dispatch_dir / "lease.json",
+        {"pid": os.getpid(), "expires_at": "2099-01-01T00:00:00+00:00"},
+    )
+
+    class _CommandStore:
+        def __init__(self):
+            self.calls = []
+
+        def renew(self, command_id, *, worker_id):
+            self.calls.append((command_id, worker_id))
+            return {"status": "running"}
+
+    store = _CommandStore()
+    result = worker._heartbeat_once(
+        dispatch_dir, command_id="cmd-1", worker_id="worker-1", command_store=store
+    )
+
+    assert result is True
+    status = read_json(dispatch_dir / "status.json")
+    assert status["heartbeat_count"] == 1
+    assert status["last_progress_at"]
+    assert store.calls == [("cmd-1", "worker-1")]
+
+
 def test_hook_describes_async_dispatch_as_processing_not_blocked():
     message = hook.build_block_message({"status": "awaiting_agent", "request_id": "m1"})
 
@@ -656,6 +751,30 @@ def test_process_message_exposes_nested_block_as_deterministic_reply(tmp_path):
 
     assert "não consegui continuar" in result["reply_text"].lower()
     assert "candidatura" in result["reply_text"].lower()
+
+
+def test_process_message_passes_conversation_history_to_supervisor(tmp_path):
+    observed = {}
+
+    class _Supervisor:
+        def handle_message(self, *_args, **kwargs):
+            observed["history"] = kwargs.get("conversation_history")
+            return {
+                "status": "completed",
+                "result": {"status": "completed", "display_text": "Contexto recebido."},
+            }
+
+    history = [{"role": "user", "content": "analise a vaga 625"}]
+    result = adapter.process_message(
+        "continue",
+        message_id="history-reply",
+        conversation_history=history,
+        supervisor=_Supervisor(),
+        root=tmp_path,
+    )
+
+    assert observed["history"] == history
+    assert result["reply_text"] == "Contexto recebido."
 
 
 def test_worker_loads_project_dotenv_before_supervisor(tmp_path, monkeypatch):

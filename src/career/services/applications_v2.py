@@ -38,6 +38,7 @@ from career.services.persistence.application_repository import (
 from career.services.persistence.analysis_repository import AnalysisRepository
 from career.services.persistence.artifact_repository import ArtifactRepository
 from career.services.persistence.gate_repository import GateRepository
+from career.services.persistence.path_portability import resolve_artifact_path
 from career.services.cell_store import CellStore
 from career.cells.serial import serial_stage_report
 from career.services.database import Database
@@ -179,6 +180,7 @@ def build_sqlite_application_projection(
     db: Database,
     *,
     legacy_state_path: Path | None = None,
+    workspace_root: Path | None = None,
 ) -> ApplicationProjection:
     """Build the compatibility shape from receipts, artifacts and integrations.
 
@@ -192,7 +194,11 @@ def build_sqlite_application_projection(
     except ApplicationNotFoundError as exc:
         raise ValueError(f"unknown application: {application_id}") from exc
 
-    decision = _derive_application_stage_decision(application.application_id, db)
+    decision = _derive_application_stage_decision(
+        application.application_id,
+        db,
+        workspace_root=workspace_root,
+    )
     gates = GateRepository(db)
     receipt_payload = gates.compatibility_payload(application.application_id)
     status = "completed" if decision.stage is ApplicationStage.CORE_PACKAGE_SEALED else "pending"
@@ -235,7 +241,147 @@ def build_sqlite_application_projection(
     )
 
 
-def _derive_application_stage_decision(application_id: str, db: Database) -> _StageDecision:
+def synchronize_application_projection(
+    application_id: str,
+    db: Database,
+    *,
+    workspace_root: Path | None = None,
+    event_name: str = "canonical_projection_synced",
+    event_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Persist the SQLite-derived compatibility projection when it drifts.
+
+    Receipts and immutable revisions remain authoritative.  This function only
+    projects their current result into the denormalized ``applications`` row;
+    it never creates evidence and is safe to repeat.
+    """
+
+    root = (workspace_root or ROOT).expanduser().resolve()
+    applications = ApplicationRepository(db)
+    application = applications.resolve(application_id=application_id)
+    projection = build_sqlite_application_projection(
+        application.application_id,
+        db,
+        workspace_root=root,
+    )
+    try:
+        analysis = AnalysisRepository(db).get_current(application.application_id)
+        score = analysis.score_final
+        revision_id = analysis.revision_id
+    except ValueError:
+        score = None
+        revision_id = None
+
+    scoped_fit_map = (
+        root
+        / ".career-state"
+        / "applications_v2"
+        / application.application_id
+        / "fit_map.json"
+    )
+    fit_map_path = (
+        str(scoped_fit_map.relative_to(root))
+        if scoped_fit_map.is_file()
+        else application.fit_map_path
+    ) if revision_id is not None else None
+
+    cv_path = application.cv_path if revision_id is not None else None
+    if revision_id is not None:
+        artifacts = ArtifactRepository(db, workspace_root=root)
+        for artifact in artifacts.list_for_application(
+            application.application_id, kinds={"cv"}
+        ):
+            if (
+                artifact.source_revision_id != revision_id
+                or artifact.status != "review_passed"
+                or not artifact.path
+            ):
+                continue
+            validation = artifacts.validate_path(artifact.artifact_id)
+            if not validation.valid or not validation.path:
+                continue
+            resolved = resolve_artifact_path(
+                validation.path,
+                root=root,
+                expected_hash=artifact.content_hash,
+            )
+            try:
+                cv_path = str(resolved.resolve().relative_to(root))
+            except ValueError:
+                cv_path = validation.path
+            break
+
+    expected = {
+        "stage": projection.stage.value,
+        "score": score,
+        "fit_map_path": fit_map_path,
+        "cv_path": cv_path,
+    }
+    current = {
+        key: getattr(application, key)
+        for key in ("stage", "score", "fit_map_path", "cv_path")
+    }
+    changed = current != expected
+    if changed:
+        now = utc_now_iso()
+        with db.transaction(immediate=True) as conn:
+            conn.execute(
+                """UPDATE applications
+                      SET stage = ?, score = ?, fit_map_path = ?, cv_path = ?, updated_at = ?
+                    WHERE id = ?""",
+                (
+                    expected["stage"],
+                    expected["score"],
+                    expected["fit_map_path"],
+                    expected["cv_path"],
+                    now,
+                    application.application_id,
+                ),
+            )
+            metadata = {
+                "source": "sqlite_projection",
+                "stage": expected["stage"],
+                "next_required_step": projection.next_required_step,
+                "score": expected["score"],
+                "fit_map_path": expected["fit_map_path"],
+                "cv_path": expected["cv_path"],
+            }
+            if event_metadata:
+                metadata.update(event_metadata)
+            conn.execute(
+                """INSERT INTO workflow_events
+                       (application_id, event, fingerprint, metadata, created_at)
+                    VALUES (?, ?, ?, ?, ?)""",
+                (
+                    application.application_id,
+                    event_name,
+                    application.fingerprint,
+                    json.dumps(
+                        metadata,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ),
+                    now,
+                ),
+            )
+    return {
+        "application_id": application.application_id,
+        "changed": changed,
+        "stage": expected["stage"],
+        "next_required_step": projection.next_required_step,
+        "score": expected["score"],
+        "fit_map_path": expected["fit_map_path"],
+        "cv_path": expected["cv_path"],
+    }
+
+
+def _derive_application_stage_decision(
+    application_id: str,
+    db: Database,
+    *,
+    workspace_root: Path | None = None,
+) -> _StageDecision:
     applications = ApplicationRepository(db)
     try:
         application = applications.resolve(application_id=application_id)
@@ -266,7 +412,7 @@ def _derive_application_stage_decision(application_id: str, db: Database) -> _St
     artifact_id = str(cv["version_id"])
     if str(cv["status"]) != "review_passed":
         return _StageDecision(ApplicationStage.CV_REVIEW_PENDING, "review_cv", revision_id, artifact_id)
-    validation = ArtifactRepository(db).validate_path(artifact_id)
+    validation = ArtifactRepository(db, workspace_root=workspace_root).validate_path(artifact_id)
     if not validation.valid:
         return _StageDecision(ApplicationStage.CV_REVIEW_PENDING, "rerun_cv_review", revision_id, artifact_id)
 
@@ -1716,6 +1862,7 @@ def _validate_cv_content_contract(paths: dict[str, Path]) -> None:
         raise ValidationFailure("cv_content.json must include a non-empty summary/resumo.")
     from career.services import cv_content as cv_content_service
 
+    cv_content_service.validate_experience_alias_contract(payload)
     cv_content_service.validate_positioning_contract(payload)
     consolidated_markers = [
         "head e diretor",
@@ -3675,11 +3822,13 @@ def _cellular_analyze_dispatch_allowed(
     ready_nodes: set[str] | tuple[str, ...] | list[str],
     request_json: Path,
     request_md: Path,
+    recovered_attempt: bool = False,
 ) -> bool:
     """Keep external FIT_MAP dispatch scoped to the current serial window."""
     if plan.execution_mode == "serial":
         report = serial_stage_report(plan, statuses)
-        if report.stage != "analyze" or report.status != "ready":
+        allowed_statuses = {"ready", "running"} if recovered_attempt else {"ready"}
+        if report.stage != "analyze" or report.status not in allowed_statuses:
             return False
     elif "analyze_fit" not in ready_nodes:
         return False
@@ -3884,26 +4033,50 @@ def _process_cellular_application(
                     ),
                 }
             ]
+        recovered_prepared = None
         if stale_analyze_recovery.get("status") in {"planned", "awaiting_agent"}:
-            return [
-                {
-                    "status": "awaiting_agent",
-                    "application_id": paths.application_id,
-                    "run_id": run_id,
-                    "node_id": "analyze_fit",
-                    "attempt": stale_analyze_recovery["next_attempt"],
-                    "manifest_path": stale_analyze_recovery.get("handoff_manifest_path", ""),
-                    "handoff_path": stale_analyze_recovery.get("handoff_path", ""),
-                    "artifact_paths": [],
-                    "blocker": "stale_analyze_binding_recovered",
-                }
-            ]
+            # A fresh handoff was created by this executor in the recovery
+            # call. Continue directly into the normal agent dispatch path so
+            # the run cannot remain reserved forever after a stale binding.
+            # An already-active handoff has no ``dispatchable`` marker and is
+            # still owned by its original worker; never steal that lease.
+            if (
+                stale_analyze_recovery.get("status") == "awaiting_agent"
+                and stale_analyze_recovery.get("dispatchable") is True
+                and stale_analyze_recovery.get("worker_id") == executor.worker_id
+            ):
+                recovered_prepared = PreparedCellAttempt(
+                    run_id=run_id,
+                    application_id=paths.application_id,
+                    node_id="analyze_fit",
+                    attempt=int(stale_analyze_recovery["next_attempt"]),
+                    worker_id=executor.worker_id,
+                    manifest_path=Path(
+                        stale_analyze_recovery["handoff_manifest_path"]
+                    ),
+                )
+            else:
+                return [
+                    {
+                        "status": "awaiting_agent",
+                        "application_id": paths.application_id,
+                        "run_id": run_id,
+                        "node_id": "analyze_fit",
+                        "attempt": stale_analyze_recovery["next_attempt"],
+                        "manifest_path": stale_analyze_recovery.get("handoff_manifest_path", ""),
+                        "handoff_path": stale_analyze_recovery.get("handoff_path", ""),
+                        "artifact_paths": [],
+                        "blocker": "stale_analyze_binding_recovered",
+                    }
+                ]
 
         ready_before_analyze = set(executor.ready_nodes(run_id))
-        if "analyze_fit" in ready_before_analyze:
+        if "analyze_fit" in ready_before_analyze or recovered_prepared is not None:
             plan, _run_paths = executor._load_run(run_id)
             dispatch_statuses = dict(executor.resume(run_id).statuses)
-            prepared = _prepare_cellular_analyze_attempt(executor, paths, run_id)
+            prepared = recovered_prepared or _prepare_cellular_analyze_attempt(
+                executor, paths, run_id
+            )
             try:
                 request_json, request_md = _write_cellular_analyze_request(
                     paths,
@@ -3934,9 +4107,10 @@ def _process_cellular_application(
             if not _cellular_analyze_dispatch_allowed(
                 plan=plan,
                 statuses=dispatch_statuses,
-                ready_nodes=ready_before_analyze,
+                ready_nodes=ready_before_analyze | ({"analyze_fit"} if recovered_prepared else set()),
                 request_json=request_json,
                 request_md=request_md,
+                recovered_attempt=recovered_prepared is not None,
             ):
                 executor.defer_prepared_attempt(
                     prepared, reason="cellular_analyze_dispatch_gate_not_satisfied"

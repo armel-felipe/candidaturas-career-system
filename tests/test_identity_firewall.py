@@ -50,6 +50,39 @@ class IdentityFirewallTests(unittest.TestCase):
         self.assertEqual(resolved.role, "Diretor de Growth")
         self.assertEqual(materialized["manifest"]["application_id"], "conexa_578")
 
+    def test_generation_packs_are_written_inside_the_explicit_application(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            apps_root = Path(temporary_dir) / ".career-state" / "applications_v2"
+            paths = application_context.paths_for("conexa_579", root=apps_root)
+            paths.app_dir.mkdir(parents=True)
+            paths.identity.write_text(
+                '{"company":"Conexa","role":"Diretor de Growth","source_type":"notion"}',
+                encoding="utf-8",
+            )
+            paths.job_description.write_text(
+                "# Diretor de Growth — Conexa\n\nEmpresa: Conexa\n\n" + "Descricao completa " * 40,
+                encoding="utf-8",
+            )
+            paths.fit_map.write_text(
+                '{"cargo":"Diretor de Growth","empresa":"Conexa",'
+                '"dor_central":"estruturar crescimento",'
+                '"historias_selecionadas":{},"keywords_para_ats":[],'
+                '"keywords_habilidade_ats":[],"gaps_sem_cobertura":[],'
+                '"objecoes":[]}',
+                encoding="utf-8",
+            )
+
+            derived_context.build_all_for_fit_map(paths)
+
+            for filename in (
+                "cv_input_pack.json",
+                "cv_content_seed.json",
+                "feras_input_pack.json",
+                "habilidades_input_pack.json",
+                "cover_letter_input_pack.json",
+            ):
+                self.assertTrue((paths.derived_dir / filename).is_file(), filename)
+
     def test_unscoped_post_processing_producers_fail_closed(self):
         with self.assertRaisesRegex(ValidationFailure, "explicit_application_scope_required"):
             feras.build_current_feras()

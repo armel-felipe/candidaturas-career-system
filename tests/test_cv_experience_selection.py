@@ -32,7 +32,80 @@ def _vivo_mis_fit_map() -> dict:
     }
 
 
-def test_fifth_experience_is_most_recent_non_direct_fallback() -> None:
+def test_foundational_experiences_are_selected_without_fit_map_relevance() -> None:
+    selected_ids = [
+        item["id"]
+        for item in _select_experiences(
+            {"historias_selecionadas": {}, "keywords_habilidade_ats": []}
+        )
+    ]
+
+    assert selected_ids == [
+        "wehandle_head_operacoes",
+        "ifood_diretor_operacoes",
+        "ifood_head_operacoes",
+        "vivareal_planejamento_operacoes",
+    ]
+    assert "renault_cs" not in selected_ids
+
+
+def test_future_latest_experience_is_added_without_dropping_wehandle_anchor(monkeypatch) -> None:
+    facts = [dict(item) for item in cv_content.load_canonical_cv_facts()["experiences"]]
+    facts.append(
+        {
+            "id": "future_latest_role",
+            "company": "FutureCo",
+            "role": "Chief Operating Officer",
+            "period": "mar/2026 a Atual",
+            "order": 10,
+            "focus_terms": [],
+            "scope_bullet": "Escopo canônico.",
+            "result_bullet": "Resultado canônico.",
+            "leverage": {"default": "Mecanismo canônico."},
+        }
+    )
+    monkeypatch.setattr(cv_content, "_facts_experiences", lambda: facts)
+
+    selected_ids = [item["id"] for item in _select_experiences({})]
+
+    assert selected_ids == [
+        "future_latest_role",
+        "wehandle_head_operacoes",
+        "ifood_diretor_operacoes",
+        "ifood_head_operacoes",
+        "vivareal_planejamento_operacoes",
+    ]
+    assert "renault_cs" not in selected_ids
+
+
+def test_renault_is_selected_when_fit_map_targets_it() -> None:
+    selected_ids = [
+        item["id"]
+        for item in _select_experiences(
+            {
+                "keywords_habilidade_ats": [
+                    {
+                        "prioridade": 1,
+                        "keyword": "Conversão",
+                        "experiencia_alvo": "Renault do Brasil — Gerente de Customer Success",
+                    }
+                ]
+            }
+        )
+    ]
+
+    assert set(
+        [
+        "wehandle_head_operacoes",
+        "ifood_diretor_operacoes",
+        "ifood_head_operacoes",
+        "vivareal_planejamento_operacoes",
+        ]
+    ).issubset(selected_ids)
+    assert "renault_cs" in selected_ids
+
+
+def test_fifth_experience_is_not_forced_without_relevance_or_gap() -> None:
     fit_map = {
         "historias_selecionadas": {},
         "keywords_habilidade_ats": [
@@ -48,10 +121,215 @@ def test_fifth_experience_is_most_recent_non_direct_fallback() -> None:
         "wehandle_head_operacoes",
         "ifood_diretor_operacoes",
         "ifood_head_operacoes",
-        "renault_cs",
         "vivareal_planejamento_operacoes",
     ]
     assert "trifil_expedicao" not in [item["id"] for item in selected]
+
+
+def test_old_relevant_experience_adds_chronological_bridge_without_old_noise(monkeypatch) -> None:
+    def experience(
+        experience_id: str,
+        company: str,
+        role: str,
+        period: str,
+        order: int,
+    ) -> dict:
+        return {
+            "id": experience_id,
+            "company": company,
+            "role": role,
+            "period": period,
+            "order": order,
+            "focus_terms": [],
+            "scope_bullet": "Escopo canônico.",
+            "result_bullet": "Resultado canônico.",
+            "leverage": {"default": "Mecanismo canônico."},
+        }
+
+    facts = [
+        experience("wehandle_head_operacoes", "wehandle", "Head de Operações", "maio/2024 a fev/2026", 1),
+        experience("ifood_diretor_operacoes", "iFood", "Diretor de Operações", "abr/2022 a mar/2024", 2),
+        experience("ifood_head_operacoes", "iFood", "Head de Operações", "nov/2018 a mar/2022", 3),
+        experience("vivareal_planejamento_operacoes", "VivaReal", "Gerente de Planejamento", "mai/2015 a dez/2017", 5),
+        experience("old_relevant", "OldCo", "Gerente de Estratégia", "jan/2008 a dez/2009", 8),
+        experience("chronological_bridge", "BridgeCo", "Gerente de Operações", "jan/2010 a dez/2014", 7),
+        experience("old_noise", "NoiseCo", "Analista", "jan/1990 a dez/1995", 9),
+    ]
+    monkeypatch.setattr(cv_content, "_facts_experiences", lambda: facts)
+
+    selected_ids = [
+        item["id"]
+        for item in _select_experiences(
+            {
+                "keywords_habilidade_ats": [
+                    {
+                        "prioridade": 1,
+                        "keyword": "Estratégia",
+                        "experiencia_alvo": "OldCo — Gerente de Estratégia",
+                    }
+                ]
+            }
+        )
+    ]
+
+    assert "old_relevant" in selected_ids
+    assert "chronological_bridge" in selected_ids
+    assert "old_noise" not in selected_ids
+
+
+def test_twenty_four_month_gap_is_tolerated_by_chronology() -> None:
+    experiences = [
+        {
+            "period": "jan/2020 a dez/2020",
+        },
+        {
+            "period": "jan/2023 a dez/2023",
+        },
+    ]
+
+    assert cv_content._chronological_gaps(experiences) == []
+
+
+def test_compression_preserves_foundation_and_temporal_bridge(monkeypatch) -> None:
+    def experience(
+        experience_id: str,
+        company: str,
+        role: str,
+        period: str,
+        order: int,
+        focus_terms: list[str] | None = None,
+    ) -> dict:
+        return {
+            "id": experience_id,
+            "company": company,
+            "role": role,
+            "period": period,
+            "order": order,
+            "focus_terms": focus_terms or [],
+            "scope_bullet": "Escopo canônico.",
+            "result_bullet": "Resultado canônico.",
+            "leverage": {"default": "Mecanismo canônico."},
+        }
+
+    facts = [
+        experience("wehandle_head_operacoes", "wehandle", "Head", "maio/2024 a fev/2026", 1),
+        experience("ifood_diretor_operacoes", "iFood", "Diretor", "abr/2022 a mar/2024", 2),
+        experience("ifood_head_operacoes", "iFood", "Head", "nov/2018 a mar/2022", 3),
+        experience("vivareal_planejamento_operacoes", "VivaReal", "Gerente", "mai/2015 a dez/2017", 5),
+        experience("old_relevant", "OldCo", "Gerente de Estratégia", "jan/2008 a dez/2009", 8, ["estratégia"]),
+        experience("chronological_bridge", "BridgeCo", "Gerente de Operações", "jan/2010 a dez/2014", 7),
+    ]
+    facts.extend(
+        experience(
+            f"relevant_extra_{index}",
+            f"RelevantCo{index}",
+            "Gerente de Estratégia",
+            "jan/2008 a dez/2009",
+            10 + index,
+            ["estratégia"],
+        )
+        for index in range(1, 6)
+    )
+    monkeypatch.setattr(cv_content, "_facts_experiences", lambda: facts)
+
+    selected_ids = [
+        item["id"]
+        for item in _select_experiences(
+            {
+                "keywords_habilidade_ats": [
+                    {
+                        "prioridade": 1,
+                        "keyword": "Estratégia",
+                        "experiencia_alvo": "OldCo — Gerente de Estratégia",
+                    },
+                    *[
+                        {
+                            "prioridade": index + 1,
+                            "keyword": "Estratégia",
+                            "experiencia_alvo": f"RelevantCo{index} — Gerente de Estratégia",
+                        }
+                        for index in range(1, 6)
+                    ],
+                ]
+            }
+        )
+    ]
+
+    assert {
+        "wehandle_head_operacoes",
+        "ifood_diretor_operacoes",
+        "ifood_head_operacoes",
+        "vivareal_planejamento_operacoes",
+        "old_relevant",
+        "chronological_bridge",
+    }.issubset(selected_ids)
+    assert len(selected_ids) == 8
+
+
+def test_story_anchor_can_beat_slightly_more_relevant_keyword_candidate(monkeypatch) -> None:
+    def experience(
+        experience_id: str,
+        company: str,
+        period: str,
+        order: int,
+        focus_terms: list[str] | None = None,
+    ) -> dict:
+        return {
+            "id": experience_id,
+            "company": company,
+            "role": "Gerente de Operações",
+            "period": period,
+            "order": order,
+            "focus_terms": focus_terms or [],
+            "scope_bullet": "Escopo canônico.",
+            "result_bullet": "Resultado canônico.",
+            "leverage": {"default": "Mecanismo canônico."},
+        }
+
+    facts = [
+        experience("wehandle_head_operacoes", "wehandle", "maio/2024 a fev/2026", 1),
+        experience("ifood_diretor_operacoes", "iFood", "abr/2022 a mar/2024", 2),
+        experience("ifood_head_operacoes", "iFood", "nov/2018 a mar/2022", 3),
+        experience("vivareal_planejamento_operacoes", "VivaReal", "mai/2015 a dez/2017", 5),
+        experience("story_anchor", "NarrativeCo", "jan/2010 a dez/2014", 7, ["alpha", "beta", "gamma", "delta"]),
+        experience("keyword_candidate", "KeywordCo", "jan/2010 a dez/2014", 8, ["alpha", "beta", "gamma", "delta", "epsilon"]),
+    ]
+    facts.extend(
+        experience(f"noise_{index}", f"NoiseCo{index}", "jan/2010 a dez/2014", 10 + index)
+        for index in range(1, 5)
+    )
+    monkeypatch.setattr(cv_content, "_facts_experiences", lambda: facts)
+
+    keywords = [
+        {
+            "prioridade": index + 1,
+            "keyword": keyword,
+            "experiencia_alvo": "KeywordCo — Gerente de Operações",
+        }
+        for index, keyword in enumerate(["alpha", "beta", "gamma", "delta", "epsilon"])
+    ]
+    keywords.extend(
+        {
+            "prioridade": 6 + index,
+            "keyword": f"noise{index}",
+            "experiencia_alvo": f"NoiseCo{index} — Gerente de Operações",
+        }
+        for index in range(1, 4)
+    )
+
+    selected_ids = [
+        item["id"]
+        for item in _select_experiences(
+            {
+                "historias_selecionadas": {"principal": {"empresa": "NarrativeCo"}},
+                "keywords_habilidade_ats": keywords,
+            }
+        )
+    ]
+
+    assert "story_anchor" in selected_ids
+    assert "keyword_candidate" in selected_ids
+    assert len(selected_ids) == 8
 
 
 def test_vivo_fit_map_fills_material_career_gap_when_targets_are_sufficient() -> None:
@@ -65,11 +343,12 @@ def test_vivo_fit_map_fills_material_career_gap_when_targets_are_sufficient() ->
         "vivareal_planejamento_operacoes",
         "trifil_sop",
         "trifil_inteligencia_comercial",
-        "trifil_expedicao",
     }
+    assert "trifil_materiais" not in selected_ids
+    assert "trifil_expedicao" not in selected_ids
 
 
-def test_selection_fills_a_gap_longer_than_three_years_before_stopping_at_eight() -> None:
+def test_selection_uses_role_matched_story_and_required_chronological_bridge() -> None:
     selected_ids = [item["id"] for item in _select_experiences(_vivo_mis_fit_map())]
 
     assert selected_ids == [
@@ -79,7 +358,6 @@ def test_selection_fills_a_gap_longer_than_three_years_before_stopping_at_eight(
         "vivareal_planejamento_operacoes",
         "trifil_sop",
         "trifil_inteligencia_comercial",
-        "trifil_expedicao",
     ]
 
 
@@ -114,7 +392,12 @@ def test_vivo_targeted_fit_map_does_not_fill_minimum_with_unrelated_customer_suc
     selected_ids = [item["id"] for item in _select_experiences(fit_map)]
 
     assert "renault_cs" not in selected_ids
-    assert "trifil_inteligencia_comercial" in selected_ids
+    assert set(selected_ids) == {
+        "wehandle_head_operacoes",
+        "ifood_diretor_operacoes",
+        "ifood_head_operacoes",
+        "vivareal_planejamento_operacoes",
+    }
 
 
 def test_summary_support_prefers_vivo_mis_target_experiences() -> None:
@@ -716,3 +999,81 @@ def test_supply_chain_keyword_materializes_from_planning_evidence() -> None:
     )
 
     assert "supply chain" in " ".join(result["bullets"]).lower()
+
+
+# --- CV-053: story/keyword target must resolve by role, not only by employer ---
+
+def _lefosse_story_fit_map() -> dict:
+    return {
+        "cargo": "Gerente de Transformação",
+        "empresa": "Lefosse",
+        "historias_selecionadas": {
+            "principal": {"empresa": "WeHandle"},
+            "secundaria": {"empresa": "iFood — Diretor de Operações"},
+            "terceira": {
+                "empresa": "Scalina (Trifil) — Coordenador de S&OP e Planejamento de Produção"
+            },
+        },
+        "keywords_habilidade_ats": [
+            {"prioridade": 1, "keyword": "Gestão de Mudanças", "experiencia_alvo": "WeHandle — Head de Operações"},
+            {"prioridade": 2, "keyword": "Governança de Processos", "experiencia_alvo": "iFood — Diretor de Operações"},
+            {"prioridade": 3, "keyword": "Transformação Digital", "experiencia_alvo": "WeHandle — Head de Operações"},
+            {"prioridade": 4, "keyword": "PMO", "experiencia_alvo": "iFood — Diretor de Operações"},
+            {"prioridade": 5, "keyword": "Gestão de Projetos", "experiencia_alvo": "iFood — Head de Operações"},
+            {"prioridade": 6, "keyword": "Indicadores", "experiencia_alvo": "WeHandle — Head de Operações"},
+            {"prioridade": 7, "keyword": "Melhoria Contínua", "experiencia_alvo": "iFood — Diretor de Operações"},
+            {"prioridade": 8, "keyword": "Stakeholders", "experiencia_alvo": "WeHandle — Head de Operações"},
+        ],
+    }
+
+
+def test_story_with_company_and_role_does_not_select_sibling_role() -> None:
+    selected = [item["id"] for item in _select_experiences(_lefosse_story_fit_map())]
+
+    assert "trifil_sop" in selected
+    assert "trifil_materiais" not in selected
+    assert "trifil_expedicao" not in selected
+    assert "trifil_inteligencia_comercial" not in selected
+
+
+def test_keyword_target_with_composed_role_isolates_the_sibling() -> None:
+    facts = cv_content._facts_experiences()
+    matches = [
+        item["id"]
+        for item in facts
+        if cv_content._experience_matches_target(
+            item, "Scalina (Trifil) — Coordenador de S&OP"
+        )
+    ]
+
+    assert matches == ["trifil_sop"]
+
+
+def test_corporate_story_reference_still_matches_every_role_of_the_employer() -> None:
+    facts = cv_content._facts_experiences()
+    matches = [
+        item["id"]
+        for item in facts
+        if cv_content._experience_matches_target(item, "Scalina (Trifil)")
+    ]
+
+    assert set(matches) == {
+        "trifil_sop",
+        "trifil_materiais",
+        "trifil_expedicao",
+        "trifil_inteligencia_comercial",
+    }
+
+
+def test_generic_domain_term_alone_does_not_match_a_sibling_role() -> None:
+    facts = cv_content._facts_experiences()
+    matches = [
+        item["id"]
+        for item in facts
+        if cv_content._experience_matches_target(
+            item, "Scalina (Trifil) — Coordenador de Planejamento de Produção"
+        )
+    ]
+
+    # "planejamento" is shared with trifil_materiais but is not decisive.
+    assert matches == ["trifil_sop"]

@@ -72,6 +72,42 @@ class HarnessCommandStore:
                 "SELECT * FROM harness_commands WHERE idempotency_key = ?", (key,)
             ).fetchone()
             if existing is not None:
+                current = dict(existing)
+                claim_expiry = str(current.get("claim_expires_at") or "").strip()
+                if current.get("status") == "running" and (
+                    not claim_expiry or claim_expiry <= now
+                ):
+                    diagnostic = {
+                        "status": "blocked",
+                        "blocker_reason": "dispatch_worker_no_progress",
+                        "message_id": current.get("message_id"),
+                        "command_id": current.get("command_id"),
+                        "last_progress_at": current.get("updated_at"),
+                        "diagnosed_at": now,
+                        "error": (
+                            "o worker não renovou o heartbeat antes do vencimento "
+                            "do claim"
+                        ),
+                    }
+                    conn.execute(
+                        """UPDATE harness_commands
+                           SET status = 'blocked', result_json = ?,
+                               blocker_reason = ?, claimed_by = NULL,
+                               claim_expires_at = NULL, updated_at = ?,
+                               completed_at = ?
+                         WHERE command_id = ?""",
+                        (
+                            json.dumps(diagnostic, ensure_ascii=False, sort_keys=True),
+                            diagnostic["blocker_reason"],
+                            now,
+                            now,
+                            current["command_id"],
+                        ),
+                    )
+                    existing = conn.execute(
+                        "SELECT * FROM harness_commands WHERE command_id = ?",
+                        (current["command_id"],),
+                    ).fetchone()
                 return {**dict(existing), "deduplicated": True}
             command_id = f"hcmd_{uuid4().hex}"
             conn.execute(
@@ -113,6 +149,104 @@ class HarnessCommandStore:
             )
             claimed = conn.execute("SELECT * FROM harness_commands WHERE command_id = ?", (command_id,)).fetchone()
         return dict(claimed)
+
+    def renew(
+        self, command_id: str, *, worker_id: str, ttl_seconds: int = 900
+    ) -> dict[str, Any] | None:
+        """Extend a live claim without allowing another worker to renew it."""
+        now = _now()
+        expiry = (datetime.now(UTC) + timedelta(seconds=ttl_seconds)).isoformat()
+        with self.db.transaction(immediate=True) as conn:
+            updated = conn.execute(
+                """UPDATE harness_commands
+                   SET claim_expires_at = ?, updated_at = ?
+                 WHERE command_id = ? AND status = 'running' AND claimed_by = ?""",
+                (expiry, now, command_id, worker_id),
+            ).rowcount
+            if updated != 1:
+                return None
+            row = conn.execute(
+                "SELECT * FROM harness_commands WHERE command_id = ?", (command_id,)
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def diagnose_stalled(
+        self,
+        *,
+        stale_after_seconds: int = 300,
+        now: datetime | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Mark running commands with no heartbeat as a canonical blocker.
+
+        The update is conditional on the last observed ``updated_at``.  A
+        worker heartbeat that races this watchdog therefore wins, and a
+        command is never diagnosed from a stale snapshot.  This is the active
+        watchdog counterpart to the replay-time claim-expiry check in
+        ``enqueue``.
+        """
+        if stale_after_seconds <= 0:
+            raise ValueError("stale_after_seconds must be positive")
+        if limit <= 0:
+            raise ValueError("limit must be positive")
+        current_time = now or datetime.now(UTC)
+        if current_time.tzinfo is None:
+            current_time = current_time.replace(tzinfo=UTC)
+        current_time = current_time.astimezone(UTC)
+        now_iso = current_time.isoformat()
+        cutoff = current_time - timedelta(seconds=stale_after_seconds)
+        diagnosed: list[dict[str, Any]] = []
+        with self.db.transaction(immediate=True) as conn:
+            rows = conn.execute(
+                """SELECT * FROM harness_commands
+                   WHERE status = 'running'
+                   ORDER BY updated_at ASC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+            for row in rows:
+                current = dict(row)
+                try:
+                    last_progress = datetime.fromisoformat(
+                        str(current.get("updated_at") or "").replace("Z", "+00:00")
+                    ).astimezone(UTC)
+                except (TypeError, ValueError):
+                    last_progress = datetime.min.replace(tzinfo=UTC)
+                if last_progress > cutoff:
+                    continue
+                age_seconds = max(0, int((current_time - last_progress).total_seconds()))
+                diagnostic = {
+                    "status": "blocked",
+                    "blocker_reason": "dispatch_worker_no_progress",
+                    "command_id": current.get("command_id"),
+                    "message_id": current.get("message_id"),
+                    "last_progress_at": current.get("updated_at"),
+                    "diagnosed_at": now_iso,
+                    "stale_after_seconds": stale_after_seconds,
+                    "progress_age_seconds": age_seconds,
+                    "claim_expires_at": current.get("claim_expires_at"),
+                    "error": "o worker não publicou heartbeat dentro da janela de progresso",
+                }
+                updated = conn.execute(
+                    """UPDATE harness_commands
+                       SET status = 'blocked', result_json = ?,
+                           blocker_reason = ?, claimed_by = NULL,
+                           claim_expires_at = NULL, updated_at = ?,
+                           completed_at = ?
+                       WHERE command_id = ? AND status = 'running' AND updated_at = ?""",
+                    (
+                        json.dumps(diagnostic, ensure_ascii=False, sort_keys=True),
+                        diagnostic["blocker_reason"], now_iso, now_iso,
+                        current["command_id"], current.get("updated_at"),
+                    ),
+                ).rowcount
+                if updated == 1:
+                    diagnosed.append(diagnostic)
+        return {
+            "status": "completed",
+            "stale_after_seconds": stale_after_seconds,
+            "diagnosed": len(diagnosed),
+            "commands": diagnosed,
+        }
 
     def finish(self, command_id: str, *, status: str, result: dict[str, Any], reply_text: str | None = None) -> dict[str, Any]:
         if status not in FINAL_STATUSES:

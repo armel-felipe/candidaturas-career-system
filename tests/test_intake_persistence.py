@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 import tempfile
+import os
 from unittest import mock
 from pathlib import Path
 
@@ -21,17 +22,18 @@ class IntakePersistenceTests(unittest.TestCase):
             source_text = "# Diretor de Growth\n" + ("Responsabilidade relevante. " * 40)
             source_path.write_text(source_text, encoding="utf-8")
             observed: dict[str, object] = {}
+            canonical_database = application_context.Database(
+                db_path=root / "control-plane" / "career.db"
+            )
+            wrong_database = root / "wrong-control-plane" / "career.db"
 
             def assert_persisted_before_template(state_store):
                 application_id = state_store.application_id
                 self.assertEqual(application_id, "notion_578")
-                database = application_context.Database(
-                    db_path=root / "control-plane" / "career.db"
-                )
-                application = database.fetch_one(
+                application = canonical_database.fetch_one(
                     "SELECT id FROM applications WHERE id = ?", (application_id,)
                 )
-                description = database.fetch_one(
+                description = canonical_database.fetch_one(
                     "SELECT content, content_hash FROM job_descriptions WHERE application_id = ?",
                     (application_id,),
                 )
@@ -57,7 +59,9 @@ class IntakePersistenceTests(unittest.TestCase):
                 "job_description_path": str(source_path.relative_to(root)),
                 "source_url": "https://www.notion.so/578",
             }
-            with mock.patch.object(application_context, "ROOT", root), mock.patch.object(
+            with mock.patch.dict(
+                os.environ, {"CAREER_CONTROL_DB_PATH": str(wrong_database)}
+            ), mock.patch.object(application_context, "ROOT", root), mock.patch.object(
                 application_context, "CAREER_STATE", career_state
             ), mock.patch.object(
                 application_context, "APPLICATIONS_DIR", career_state / "applications_v2"
@@ -74,11 +78,14 @@ class IntakePersistenceTests(unittest.TestCase):
                 "_run_ready_pipeline",
                 side_effect=ready_payload,
             ):
-                result = agent_guard.intake_service.from_notion_record(578)
+                result = agent_guard.intake_service.from_notion_record(
+                    578, database=canonical_database
+                )
 
             self.assertEqual(result["application_id"], "notion_578")
             self.assertIsNotNone(observed["application"])
             self.assertEqual(observed["description"]["content"], source_text)
+            self.assertFalse(wrong_database.exists())
 
     def test_evaluate_notion_routes_guard_to_application_state(self):
         global_state = WorkflowStateStore(path=Path(self.id()).with_name("workflow_state.json"))
@@ -121,44 +128,61 @@ class IntakePersistenceTests(unittest.TestCase):
         self.assertEqual(observed["application_id"], "notion_578")
         self.assertEqual(observed["fingerprint"], "fingerprint-578")
 
-    def test_application_input_packs_read_application_fit_map(self):
-        root = Path("/tmp/candidaturas-persistence-test")
-        app_dir = root / ".career-state" / "applications_v2" / "notion_578"
-        derived_dir = app_dir / "derived"
-        job_path = app_dir / "job_description.md"
-        job_path.parent.mkdir(parents=True, exist_ok=True)
-        job_path.write_text("# Cargo da aplicação\nEmpresa: Conexa\n" + ("Contexto. " * 40), encoding="utf-8")
-        write_json(
-            app_dir / "workflow_state.json",
-            {
-                "active_intake": {
-                    "job_description_path": ".career-state/applications_v2/notion_578/job_description.md",
-                    "fingerprint": "application-fingerprint",
-                    "company": "Conexa",
-                    "role": "Cargo da aplicação",
-                }
-            },
-        )
-        write_json(app_dir / "fit_map.json", {"cargo": "Cargo da aplicação", "empresa": "Conexa"})
-        write_json(root / ".career-state" / "fit_map.json", {"cargo": "Cargo global errado", "empresa": "Global"})
-        derived_dir.mkdir(parents=True, exist_ok=True)
-        write_json(derived_dir / "job_keywords.json", {"top_focus_terms": ["growth"]})
+    def test_scoped_input_materialization_ignores_global_fit_map(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            root = Path(temporary_dir)
+            applications_dir = root / ".career-state" / "applications_v2"
+            app_paths = application_context.paths_for(
+                "notion_578", root=applications_dir
+            )
+            app_paths.app_dir.mkdir(parents=True)
+            app_paths.derived_dir.mkdir(parents=True)
+            write_json(
+                root / ".career-state" / "fit_map.json",
+                {"cargo": "Cargo global errado", "empresa": "Global"},
+            )
+            canonical_payload = {
+                "kind": "fit_map_seed",
+                "application_id": "notion_578",
+                "context": {
+                    "application": {
+                        "company": "Conexa",
+                        "role": "Cargo da aplicação",
+                    },
+                    "analysis": {
+                        "payload": {
+                            "cargo": "Cargo da aplicação",
+                            "empresa": "Conexa",
+                        }
+                    },
+                },
+            }
+            with mock.patch.object(
+                multiagent.derived_context_service,
+                "materialize_context",
+                return_value=canonical_payload,
+            ) as materialize, mock.patch.object(
+                multiagent.derived_context_service,
+                "export_materialized_context",
+            ) as export:
+                prepared = multiagent._prepare_scoped_compact_inputs(
+                    "notion-update", app_paths, database=mock.Mock()
+                )
 
-        try:
-            with mock.patch.object(derived_context, "ROOT", root), mock.patch.object(
-                derived_context, "CAREER_STATE", root / ".career-state"
-            ):
-                derived_context.configure_derived_dir(derived_dir)
-                derived_context.configure_state_store_path(app_dir / "workflow_state.json")
-                habilidades = derived_context.build_habilidades_input_pack()
-                feras = derived_context.build_feras_input_pack()
-        finally:
-            import importlib
-
-            importlib.reload(derived_context)
-
-        self.assertEqual(habilidades["job_identity"]["cargo"], "Cargo da aplicação")
-        self.assertEqual(feras["job_identity"]["cargo"], "Cargo da aplicação")
+            materialize.assert_called_once_with(
+                "notion_578", "fit_map_seed", database=mock.ANY
+            )
+            export.assert_called_once_with(
+                "notion_578",
+                "fit_map_seed",
+                app_paths.derived_dir / "fit_map_seed.json",
+                database=mock.ANY,
+            )
+            self.assertEqual(prepared["application_id"], "notion_578")
+            self.assertEqual(
+                prepared["context"]["analysis"]["payload"]["cargo"],
+                "Cargo da aplicação",
+            )
 
     def test_scoped_derived_configuration_keeps_canonical_manifest_name(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
@@ -176,7 +200,7 @@ class IntakePersistenceTests(unittest.TestCase):
                 importlib.reload(derived_context)
 
     def test_generation_request_persists_text_outputs_inside_application(self):
-        with mock.patch.object(multiagent, "_prepare_compact_inputs_for_step"), mock.patch.object(
+        with mock.patch.object(multiagent, "_prepare_scoped_compact_inputs"), mock.patch.object(
             multiagent,
             "_active_intake",
             return_value={

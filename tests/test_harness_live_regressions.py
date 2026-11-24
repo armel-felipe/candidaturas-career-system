@@ -307,6 +307,7 @@ def test_cv_isolation_allows_outputs_of_mandatory_scoped_gate(tmp_path):
     patterns = SPECIALIST_OUTPUT_PATTERNS["cv"]
     expected = {
         ".career-state/applications_v2/app-keeta/fit_map.json",
+        ".career-state/applications_v2/app-keeta/fit_map.draft.json",
         ".career-state/applications_v2/app-keeta/derived/keyword_ats_registry.json",
         ".career-state/applications_v2/app-keeta/derived/keyword_translation_candidates.json",
         ".career-state/applications_v2/app-keeta/cv_content.json",
@@ -318,6 +319,7 @@ def test_cv_isolation_allows_outputs_of_mandatory_scoped_gate(tmp_path):
         "outputs/_tmp/cv_deliver_report.json",
         "outputs/_tmp/delivery_report.json",
         "outputs/_tmp/output_review_report.json",
+        "outputs/_tmp/notion_626_fit_map.draft.stale_template.json",
     }
     assert all(any(fnmatch.fnmatch(path, pattern) for pattern in patterns) for path in expected)
     assert not any(

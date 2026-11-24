@@ -33,9 +33,11 @@ def normalize_key(text: str) -> str:
 
 
 def normalize_text(text: str) -> str:
+    import re
     text = unicodedata.normalize("NFKD", text or "")
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    return text.lower()
+    text = re.sub(r'[^a-z0-9áéíóúãõâêôàüç\s]', ' ', text)
+    return ' '.join(text.lower().split())
 
 
 def keyword_tokens(text: str) -> set[str]:
@@ -145,11 +147,20 @@ def keyword_records(fit_map: dict, cv_text: str) -> list[dict]:
             or (keyword_normalized and keyword_normalized in cv_text_normalized)
         )
         origin = item.get("origem", "")
-        status = "covered_cv" if exact_present else "pending_cv"
+        # Verificar se keyword tem declaracao explícita no FIT_MAP
+        declaracao = item.get("declaracao", "")
+        has_explicit_declaration = bool(declaracao)
         if "gap" in origin.lower():
             status = "gap"
+        elif has_explicit_declaration:
+            # Declaracao explicita conta como cobertura sem precisar de match no CV
+            status = "covered_cv"
+        elif exact_present:
+            status = "covered_cv"
         elif cv_text and not exact_present:
             status = "missing_cv"
+        else:
+            status = "pending_cv"
 
         records.append({
             "keyword": keyword,

@@ -89,6 +89,38 @@ def should_intercept(message: str) -> bool:
     )
 
 
+def _compact_conversation_history(history: object) -> list[dict[str, str]]:
+    """Keep a bounded, text-only transcript for the supervisory worker."""
+    if not isinstance(history, list):
+        return []
+    compact: list[dict[str, str]] = []
+    remaining = 12000
+    for item in history[-12:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip()
+        content = item.get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            parts = []
+            for block in content:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    parts.append(block["text"])
+                elif isinstance(block, str):
+                    parts.append(block)
+            text = "\n".join(parts)
+        else:
+            text = ""
+        text = " ".join(text.split())
+        if not role or not text or remaining <= 0:
+            continue
+        text = text[: min(2400, remaining)]
+        compact.append({"role": role, "content": text})
+        remaining -= len(text)
+    return compact
+
+
 def _hook_failure_result(exc: Exception, payload: dict) -> dict:
     message_id = str(payload.get("message_id") or "unknown")
     return {
@@ -152,11 +184,13 @@ def main() -> int:
         session_id = str(payload.get("session_id") or "telegram")
         clear_transform_reply(session_id)
         turn_id = str(extra.get("turn_id") or "").strip()
+        conversation_history = _compact_conversation_history(
+            extra.get("conversation_history")
+        )
         if turn_id:
             identity = f"{session_id}\n{turn_id}"
         else:
-            history = extra.get("conversation_history")
-            history_size = len(history) if isinstance(history, list) else 0
+            history_size = len(conversation_history)
             identity = f"{session_id}\n{history_size}\n{message}"
         message_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
         dispatch_payload = {
@@ -172,6 +206,7 @@ def main() -> int:
                 "application_id": None,
                 "run_id": None,
             },
+            "conversation_history": conversation_history,
         }
         result = dispatch_harness_job(dispatch_payload)
         reply_text = result.get("reply_text")

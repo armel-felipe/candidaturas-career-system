@@ -219,6 +219,60 @@ class PostProcessingTests(unittest.TestCase):
             action="criar artefato adicional",
         )
 
+    def test_post_artifacts_accept_notion_page_uuid_resolved_via_sweep_cache(self) -> None:
+        page_uuid = "3ef0003f-9481-8193-bc57-c77cbe3aacae"
+        self.db.get_connection().execute(
+            "UPDATE applications SET notion_id = ? WHERE id = ?",
+            (page_uuid, self.application.application_id),
+        )
+        self.db.get_connection().commit()
+
+        cache_path = self.root / "applications_cache.json"
+        cache_path.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "generated_at": "2026-10-04T00:00:00Z",
+                    "source": {"sweep_dir": "inbox/notion/applications_sweep"},
+                    "coverage": {},
+                    "applications": [
+                        {
+                            "page_id": page_uuid,
+                            "title": "LUZA Group - Gerente de Operações",
+                            "role": "Gerente de Operações",
+                            "source_file": "luza.json",
+                            "search_text": "luza",
+                            "keywords": [],
+                            "gaps": [],
+                            "record_id": 736,
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        from unittest.mock import patch
+
+        import notion_sync
+
+        with patch.object(notion_sync, "DEFAULT_SWEEP_CACHE", cache_path):
+            with patch("career.services.notion.notion_config", return_value=("token", "database")):
+                with patch(
+                    "notion_sync.resolve_page_by_record_id",
+                    return_value={"properties": {}},
+                ) as resolve_page:
+                    with patch("notion_sync.extract_saved_property", return_value="Fila Agente"):
+                        artifact = create_post_artifact(
+                            self.application.application_id,
+                            "gupy_skills",
+                            database=self.db,
+                        )
+
+        self.assertEqual(artifact.kind, "gupy_skills")
+        resolve_page.assert_called_once_with("token", "database", 736)
+
     def test_foreign_positioning_revision_is_rejected(self) -> None:
         other = self.applications.create_application(
             ApplicationIdentity(

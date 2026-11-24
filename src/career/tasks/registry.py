@@ -584,6 +584,13 @@ def finalize_fit_map(
                 conn=conn,
             ),
         }
+    from career.services.applications_v2 import synchronize_application_projection
+
+    synchronize_application_projection(
+        application_id,
+        state_store.database,
+        workspace_root=ROOT,
+    )
     return {
         "application_id": application_id,
         "application_revision_id": application_revision_id,

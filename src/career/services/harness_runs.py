@@ -269,12 +269,23 @@ def _protected_database_snapshot(root: Path) -> dict[str, str]:
 
 def _workspace_snapshot(root: Path, excluded: Path) -> dict[str, str]:
     snapshot: dict[str, str] = {}
+    root = root.resolve()
+    ignored_roots = {
+        root / ".career-state" / "telegram" / "messages",
+        root / ".career-state" / "harness" / "dispatches",
+        root / ".career-state" / "reset_backups",
+    }
     for relative_root in (".career-state", "outputs", "inbox"):
         base = root / relative_root
         if not base.exists():
             continue
         for path in base.rglob("*"):
-            if not path.is_file() or path == excluded or excluded in path.parents:
+            if (
+                not path.is_file()
+                or path == excluded
+                or excluded in path.parents
+                or any(path.is_relative_to(ignored_root) for ignored_root in ignored_roots)
+            ):
                 continue
             stat = path.stat()
             snapshot[str(path.relative_to(root))] = f"{stat.st_size}:{stat.st_mtime_ns}"

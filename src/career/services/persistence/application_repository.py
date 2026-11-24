@@ -195,6 +195,28 @@ class ApplicationRepository:
                 )
         return self.resolve(application_id=application_id)
 
+    def set_cv_language(self, application_id: str, language: str) -> ApplicationRecord:
+        """Persist the normalized CV language for one scoped application."""
+        normalized_application_id = _validate_application_id(application_id)
+        normalized_language = str(language or "").strip().casefold()
+        if normalized_language in {"en", "english"}:
+            normalized_language = "en"
+        elif normalized_language in {"pt", "pt-br", "portuguese", "portugues"}:
+            normalized_language = "pt"
+        else:
+            raise ValueError("cv language must be en or pt")
+        now = utc_now_iso()
+        with self.database.transaction(immediate=True) as conn:
+            updated = conn.execute(
+                "UPDATE applications SET cv_language = ?, updated_at = ? WHERE id = ?",
+                (normalized_language, now, normalized_application_id),
+            )
+            if updated.rowcount != 1:
+                raise ApplicationNotFoundError(
+                    f"no application matched application_id={normalized_application_id}"
+                )
+        return self.resolve(application_id=normalized_application_id)
+
     def resolve(
         self,
         *,

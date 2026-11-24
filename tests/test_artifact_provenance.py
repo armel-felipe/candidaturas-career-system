@@ -34,7 +34,7 @@ class ArtifactProvenanceTests(unittest.TestCase):
         self.applications = ApplicationRepository(self.db)
         self.analysis = AnalysisRepository(self.db)
         self.gates = GateRepository(self.db)
-        self.artifacts = ArtifactRepository(self.db)
+        self.artifacts = ArtifactRepository(self.db, workspace_root=self.root)
         self.references = ReferenceRepository(self.db)
 
         self.primary = self.applications.create_application(
@@ -93,6 +93,13 @@ class ArtifactProvenanceTests(unittest.TestCase):
         self.assertEqual(record.application_id, self.primary.application_id)
         self.assertEqual(record.kind, "cv")
         self.assertEqual(record.path, str(artifact_path.resolve()))
+        self.assertEqual(
+            self.db.fetch_one(
+                "SELECT path FROM artifact_versions WHERE version_id = ?",
+                (record.artifact_id,),
+            ),
+            {"path": artifact_path.name},
+        )
         self.assertEqual(record.content_hash, sha256_file(artifact_path))
         self.assertEqual(
             record.mime_type,
@@ -112,6 +119,35 @@ class ArtifactProvenanceTests(unittest.TestCase):
             (record.artifact_id,),
         )
         self.assertEqual(content_row, {"content": extracted_text})
+
+    def test_validate_path_resolves_a_foreign_workspace_mount(self) -> None:
+        source_revision_id = self._create_validated_fit_map(
+            self.primary.application_id,
+            self.primary.fingerprint or "",
+        )
+        artifact_path = self.root / "outputs" / "portable_cv.docx"
+        artifact_path.parent.mkdir(parents=True, exist_ok=True)
+        artifact_path.write_bytes(b"portable-artifact")
+        record = self.artifacts.register(
+            self.primary.application_id,
+            "cv",
+            artifact_path,
+            "Resumo",
+            source_revision_id,
+            "run-portable-path",
+        )
+
+        with self.db.transaction(immediate=True) as conn:
+            conn.execute(
+                "UPDATE artifact_versions SET path = ? WHERE version_id = ?",
+                ("/workspace/candidaturas/outputs/portable_cv.docx", record.artifact_id),
+            )
+
+        loaded = self.artifacts.list_for_application(self.primary.application_id)[0]
+        self.assertEqual(loaded.path, str(artifact_path.resolve()))
+        validation = self.artifacts._validate_integrity(loaded, require_approved=False)
+        self.assertTrue(validation.valid)
+        self.assertEqual(validation.reason, "ok")
 
     def test_register_can_bind_candidate_evidence_and_positioning_claims(self) -> None:
         source_revision_id = self._create_validated_fit_map(

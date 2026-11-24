@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import career.cells.executor as executor_module
 from career.cells.executor import CellExecutor
 from career.cells.handlers import CellOutput, ValidatorResult
 from career.services.application_context import paths_for
@@ -234,5 +235,65 @@ def test_active_analyze_fit_lease_is_checked_before_quarantine(tmp_path):
         assert binding.is_file()
         assert not paths.requests_dir.joinpath("quarantine").exists()
         executor.defer_prepared_attempt(prepared, reason="test cleanup")
+    finally:
+        database.close()
+
+
+def test_orphaned_analyze_fit_handoff_is_reclaimed_and_reissued(
+    monkeypatch, tmp_path
+):
+    database = Database(tmp_path / "career.db")
+    database.init_schema()
+    applications_root = tmp_path / "applications"
+    executor = CellExecutor(
+        database,
+        applications_root=applications_root,
+        worker_id="applications-cellular-orphan-1234-5678",
+    )
+    application_id = "orphaned-analyze-app"
+    paths = paths_for(application_id, root=applications_root)
+    paths.app_dir.mkdir(parents=True)
+    paths.job_description.write_text("Operations leadership\n", encoding="utf-8")
+
+    try:
+        plan = executor.plan(application_id, {"cv"})
+        executor.mark_validated(plan.run_id, "normalize_job")
+        prepared = executor.prepare_ready_node(plan.run_id, "analyze_fit")
+        handoff = (
+            paths.requests_dir
+            / "cellular"
+            / plan.run_id
+            / "analyze_fit"
+            / f"{prepared.attempt}.handoff.json"
+        )
+        handoff.parent.mkdir(parents=True, exist_ok=True)
+        handoff.write_text("{}", encoding="utf-8")
+        monkeypatch.setattr(
+            executor_module.os,
+            "kill",
+            lambda _pid, _signal: (_ for _ in ()).throw(ProcessLookupError),
+        )
+
+        result = executor.recover_stale_external_attempt(
+            plan.run_id, "analyze_fit"
+        )
+
+        assert result["status"] == "awaiting_agent"
+        assert result["dispatchable"] is True
+        assert result["next_attempt"] == prepared.attempt + 1
+        row = database.fetch_one(
+            "SELECT status, latest_attempt, reserved_by FROM cell_nodes "
+            "WHERE run_id = ? AND node_id = ?",
+            (plan.run_id, "analyze_fit"),
+        )
+        assert row["status"] == "reserved"
+        assert row["latest_attempt"] == prepared.attempt + 1
+        assert row["reserved_by"] == executor.worker_id
+        attempt = database.fetch_one(
+            "SELECT status FROM cell_attempts WHERE run_id = ? AND node_id = ? "
+            "AND attempt = ?",
+            (plan.run_id, "analyze_fit", prepared.attempt),
+        )
+        assert attempt["status"] == "cancelled"
     finally:
         database.close()

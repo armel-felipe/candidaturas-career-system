@@ -41,7 +41,7 @@ def test_canonical_cv_facts_json_is_revisioned_and_drives_values(tmp_path, monke
         cv_content.validate_canonical_provenance({"metadata": {"candidate_facts_revision": original_revision}})
 
 
-def test_select_experiences_does_not_promote_fixed_trifil_fallback_for_cx():
+def test_select_experiences_keeps_foundation_without_promoting_unrequested_renault():
     selected = cv_content._select_experiences(
         {
             "historias_selecionadas": {},
@@ -54,7 +54,12 @@ def test_select_experiences_does_not_promote_fixed_trifil_fallback_for_cx():
     )
 
     selected_ids = [item["id"] for item in selected]
-    assert "renault_cs" in selected_ids
+    assert selected_ids == [
+        "wehandle_head_operacoes",
+        "ifood_diretor_operacoes",
+        "ifood_head_operacoes",
+        "vivareal_planejamento_operacoes",
+    ]
     assert "trifil_expedicao" not in selected_ids
 
 

@@ -865,8 +865,17 @@ def build_cv_review(
         },
         {
             "id": "english_advanced_not_fluent",
-            "passed": ("Inglês — Avançado" in full_text or "English — Advanced" in full_text) and "Fluente" not in full_text and "Fluent" not in full_text.replace("Fluent or native", ""),
-            "evidence": "Inglês — Avançado / English — Advanced",
+            "passed": (
+                bool(
+                    re.search(r"Ingl[êe]s\s*[:—–-]\s*Avan[çc]ado", full_text, re.IGNORECASE)
+                    or re.search(
+                        r"English\s*[:—–-]\s*Advanced", full_text, re.IGNORECASE
+                    )
+                )
+                and "Fluente" not in full_text
+                and "Fluent" not in full_text.replace("Fluent or native", "")
+            ),
+            "evidence": "Inglês: Avançado / English: Advanced",
         },
         {
             "id": "spanish_absent",

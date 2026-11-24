@@ -29,6 +29,64 @@ def test_job_language_detector_is_shared_for_mixed_language_job_text():
     assert derived_context._infer_language(text) == "en"
 
 
+def test_job_language_detector_ignores_linkedin_chrome_header_for_english_vacancy():
+    """CV-046: the LinkedIn chrome header "Sobre a vaga" (viewer interface) must
+    not tip an all-English vacancy to pt-BR. Carbinox (Head of Retention,
+    LinkedIn 4473002501, 2026-09-29) had a single English marker and one PT
+    chrome header, so the tie defaulted to pt-BR and blocked the English CV.
+    """
+    text = (
+        "# Head of Retention\n"
+        "\n"
+        "Empresa: Carbinox\n"
+        "Localização: Brasil (Remoto)\n"
+        "Fonte: https://www.linkedin.com/jobs/view/4473002501/\n"
+        "\n"
+        "## Descrição da vaga\n"
+        "\n"
+        "Sobre a vaga\n"
+        "\n"
+        "Carbinox builds rugged smartwatches for people who work hard. We've sold\n"
+        "350,000+ watches and built a brand that military and first responders trust.\n"
+        "\n"
+        "The Role:\n"
+        "You will own everything that happens after a customer's first purchase. Your\n"
+        "job is to make the existing customer base the most profitable asset.\n"
+    )
+
+    assert applications_v2.detect_job_language(text) == "en"
+    assert derived_context._infer_language(text) == "en"
+
+
+def test_job_language_detector_ignores_domain_term_inside_portuguese_vacancy():
+    """CV-046: the curated marker "supply chain" appears inside otherwise
+    Portuguese descriptions (toiah, 2026-09-05) and previously flipped them to
+    en. The prose language must win when the body is Portuguese.
+    """
+    text = (
+        "# Gerente de Supply Chain\n"
+        "\n"
+        "Empresa: toiah\n"
+        "Localização: São Paulo, SP\n"
+        "\n"
+        "## Descrição da vaga\n"
+        "\n"
+        "Sobre a vaga\n"
+        "\n"
+        "Liderança da área de Supply Chain e Logística, cobrindo planejamento de\n"
+        "demanda, compras, armazenagem e transportes. Gestão de equipe de mais de 30\n"
+        "profissionais e orçamento anual.\n"
+        "\n"
+        "Requisitos\n"
+        "\n"
+        "Graduação em Engenharia, Logística ou Administração. Experiência de 8 anos\n"
+        "em supply chain, com ao menos 3 anos em liderança.\n"
+    )
+
+    assert applications_v2.detect_job_language(text) == "pt-BR"
+    assert derived_context._infer_language(text) == "pt-BR"
+
+
 def test_identical_cv_repair_candidate_stops_without_progress():
     review = {
         "blockers": [{"id": "ats_top8_no_missing_unexplained"}],
@@ -551,3 +609,72 @@ def test_fit_map_repair_never_executes_stale_draft_binding(tmp_path):
         assert row["reservation_expires_at"] is None
     finally:
         database.close()
+
+
+def test_normalize_job_detects_language_on_the_full_persisted_job_document(tmp_path):
+    """Wunderdogs 2026-09-28 (CV-044): the intake persists the CV language from the
+    FULL job_description.md, while the derived packs must reach the same decision.
+    After CV-046 the detector ignores the chrome header and the appended-skills
+    footer, so the body and the full document agree and the English CV is not
+    rejected by the language contract.
+    """
+    body = """Sobre a vaga
+
+Overview
+
+Wunderdogs is an independent creative agency.
+
+Key Responsibilities
+
+Keep business operations accurate.
+
+Requirements
+
+Own business operations end to end.
+
+Requisitos adicionados pelo anunciante da vaga
+
+Experiência em atendimento ao cliente
+Experiência com operações comerciais
+"""
+    text = (
+        "# Business Operations Manager\n"
+        "\n"
+        "Empresa: Wunderdogs\n"
+        "Localização: Brasil (Remoto)\n"
+        "\n"
+        "## Descrição da vaga\n"
+        "\n" + body
+    )
+    app_dir = tmp_path / "applications_v2" / "local_wunderdogs"
+    (app_dir / "derived").mkdir(parents=True)
+    (app_dir / "job_description.md").write_text(text, encoding="utf-8")
+    (app_dir / "identity.json").write_text(
+        json.dumps(
+            {
+                "application_id": "local_wunderdogs",
+                "company": "Wunderdogs",
+                "role": "Business Operations Manager",
+                "source_type": "linkedin_job",
+                "source_id": "https://www.linkedin.com/jobs/view/1/",
+            }
+        ),
+        encoding="utf-8",
+    )
+    paths = paths_for("local_wunderdogs", root=tmp_path / "applications_v2")
+    extracted = derived_context._extract_description_body(text)
+
+    # The body alone and the full persisted document must reach the same decision...
+    assert derived_context._infer_language(extracted) == "en"
+    assert derived_context._infer_language(text) == "en"
+
+    derived_context.configure_derived_dir(paths.derived_dir)
+    derived_context.normalize_job(paths)
+    # ...and the derived packs must share it.
+
+    def pack(name):
+        return json.loads((paths.derived_dir / name).read_text(encoding="utf-8"))
+
+    assert pack("job_extract.json")["job_identity"]["language"] == "en"
+    assert pack("job_keywords.json")["language"] == "en"
+    assert pack("job_sections.json")["language"] == "en"

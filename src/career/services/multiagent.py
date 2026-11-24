@@ -498,7 +498,7 @@ def write_request(
         raise ValidationFailure("request fingerprint does not match application intake")
     materialized_context = None
     if not cellular_context:
-        prepared_context = _prepare_compact_inputs_for_step(
+        prepared_context = _prepare_scoped_compact_inputs(
             step,
             app_paths,
             database=database or application_context_service.canonical_database(),
@@ -888,6 +888,7 @@ def _operational_rules(contract: AgentContract, app_paths) -> list[str]:
                 "Verificar se o dry-run usa a descricao correta da vaga ativa.",
                 "Bloquear se houver mismatch de descricao, template vazio sem descricao local ou mojibake no texto.",
                 "Gravar em extras.pending_action_path um JSON kind=notion com a command list canonica aprovada pelo dry-run.",
+                "Toda escrita direta deve incluir --application-id e os paths scoped da candidatura; não usar o FIT_MAP global.",
             ]
         )
     elif contract.step == "email-draft":

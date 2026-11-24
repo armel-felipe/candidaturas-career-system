@@ -140,6 +140,17 @@ def _state_path_for_artifact(fit_map_path: Path) -> Path:
 def _fit_map_state_fingerprint_match(fit_map_path: Path, job_path: Path | None) -> bool:
     if not job_path or not job_path.exists():
         return False
+    # The final scoped FIT_MAP carries the canonical binding produced by the
+    # finalize task.  Prefer that receipt over the legacy workflow_state.json
+    # fingerprint, which is not materialized for SQLite-backed applications.
+    # This remains fail-closed: only an exact hash match can establish identity.
+    try:
+        fit_map = read_json(fit_map_path)
+    except (OSError, TypeError, ValueError):
+        fit_map = None
+    provenance = fit_map.get("provenance") if isinstance(fit_map, dict) else None
+    if isinstance(provenance, dict):
+        return str(provenance.get("job_fingerprint") or "").strip() == sha256_file(job_path)
     state_path = _state_path_for_artifact(fit_map_path)
     if not state_path.exists():
         return False
@@ -387,6 +398,9 @@ def status(
     fit_map_path: Path = CAREER_STATE / "fit_map.json",
     job_description_path: Path | None = None,
     registry_path: Path | None = None,
+    *,
+    application_id: str | None = None,
+    database=None,
 ) -> dict:
     job_path = job_description_path or _latest_job_description()
     draft, draft_error = _safe_read_json(draft_path)
@@ -401,12 +415,13 @@ def status(
         fit_map_job_match = _job_identity_literals_match(fit_map, job_text)
     if fit_map_job_match and isinstance(fit_map, dict):
         keyword_registration = _keywords_registered(fit_map, effective_registry_path)
-    final_fit_map_ready = (
+    filesystem_final_fit_map_ready = (
         isinstance(fit_map, dict)
         and fit_map_error is None
         and fit_map_job_match
         and bool(keyword_registration.get("registered"))
     )
+    final_fit_map_ready = filesystem_final_fit_map_ready
 
     if not job_path:
         next_step = "salvar descrição da vaga"
@@ -427,6 +442,35 @@ def status(
         next_step = "python scripts/register_keywords.py --fit-map .career-state/fit_map.json --translation-registry .agents/skills/career-system/references/keyword_translation_registry.json"
     else:
         next_step = "análise concluída"
+
+    canonical_projection = None
+    canonical_ready = None
+    canonical_error = None
+    if application_id and database is not None:
+        try:
+            from career.services.application_context import build_application_projection
+
+            projection = build_application_projection(application_id, database)
+            canonical_projection = {
+                "application_id": projection.application_id,
+                "stage": projection.stage.value,
+                "next_required_step": projection.next_required_step,
+                "fit_map_revision_id": projection.fit_map_revision_id,
+            }
+            canonical_ready = bool(
+                projection.fit_map_revision_id
+                and projection.stage.value
+                not in {"intake_pending", "fit_map_pending", "blocked_reconciliation"}
+            )
+            if not canonical_ready:
+                final_fit_map_ready = False
+                next_step = projection.next_required_step or "reconcile_fit_map_receipts"
+        except Exception as exc:
+            canonical_ready = False
+            canonical_error = f"{exc.__class__.__name__}: {exc}"
+            if filesystem_final_fit_map_ready:
+                final_fit_map_ready = False
+                next_step = "reconcile_fit_map_receipts"
 
     return {
         "active_job": {
@@ -452,9 +496,19 @@ def status(
             "cargo": fit_map.get("cargo") if isinstance(fit_map, dict) else None,
             "empresa": fit_map.get("empresa") if isinstance(fit_map, dict) else None,
             "matches_active_job": fit_map_job_match,
+            "filesystem_ready": filesystem_final_fit_map_ready,
         },
         "keyword_registration": keyword_registration,
         "next_required_step": next_step,
+        **(
+            {
+                "canonical_ready": canonical_ready,
+                "canonical_projection": canonical_projection,
+                **({"canonical_error": canonical_error} if canonical_error else {}),
+            }
+            if application_id and database is not None
+            else {}
+        ),
     }
 
 
@@ -463,12 +517,17 @@ def resume_guidance(
     fit_map_path: Path = CAREER_STATE / "fit_map.json",
     job_description_path: Path | None = None,
     registry_path: Path | None = None,
+    *,
+    application_id: str | None = None,
+    database=None,
 ) -> dict:
     current = status(
         draft_path=draft_path,
         fit_map_path=fit_map_path,
         job_description_path=job_description_path,
         registry_path=registry_path,
+        application_id=application_id,
+        database=database,
     )
     next_step = current["next_required_step"]
     guidance = {
@@ -476,6 +535,26 @@ def resume_guidance(
             "action": "save_job_description",
             "instruction": "Salve a descrição bruta da vaga antes de qualquer análise.",
             "command": 'python scripts/save_job_description.py --company "<empresa>" --role "<cargo>" --text-file <arquivo>',
+        },
+        "fill_fit_map_draft": {
+            "action": "run_template",
+            "instruction": "Gere o template canônico e depois preencha o draft desta candidatura.",
+            "command": "npm run fit-map:template",
+        },
+        "build_fit_map": {
+            "action": "finalize_fit_map",
+            "instruction": "Canonize, pontue e valide o draft desta candidatura.",
+            "command": "npm run fit-map:finalize",
+        },
+        "score_fit_map": {
+            "action": "score_fit_map",
+            "instruction": "Pontue o FIT_MAP desta candidatura.",
+            "command": "npm run fit-map:score",
+        },
+        "validate_fit_map": {
+            "action": "validate_fit_map",
+            "instruction": "Valide o FIT_MAP desta candidatura.",
+            "command": "npm run validate:fit-map",
         },
         "npm run fit-map:template": {
             "action": "run_template",

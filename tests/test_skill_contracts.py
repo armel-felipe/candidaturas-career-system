@@ -24,29 +24,27 @@ class ProcesseAVagaContractTests(unittest.TestCase):
         self.assertNotIn("gerar carta automaticamente", text)
         self.assertNotIn("gerar habilidades Gupy automaticamente", text)
 
-    def test_end_to_end_package_uses_cellular_orchestrator(self) -> None:
+    def test_end_to_end_package_uses_direct_runtime_route(self) -> None:
         text = (ROOT / ".agents/skills/processe-a-vaga/SKILL.md").read_text(
             encoding="utf-8"
         )
 
-        self.assertIn("applications:plan", text)
-        self.assertIn("applications:run", text)
-        self.assertIn("injetar provenance", text.casefold())
-        self.assertIn("não pode cair para `fit-map:finalize`", text.casefold())
+        self.assertIn("Rota direta do pacote-base", text)
+        self.assertIn("CAREER_RUNTIME_MODE=cellular", text)
+        self.assertNotIn("applications:run --run-agent", text)
+        self.assertNotIn("injetar provenance", text.casefold())
 
-    def test_package_base_uses_persisted_serial_plan_and_explicit_continuation(self) -> None:
+    def test_package_base_uses_scoped_direct_continuation(self) -> None:
         text = (ROOT / ".agents/skills/processe-a-vaga/SKILL.md").read_text(
             encoding="utf-8"
         )
 
-        self.assertIn("--execution-mode serial", text)
-        self.assertIn("--deliverable notion", text)
-        self.assertIn("awaiting_agent", text)
-        self.assertIn("awaiting_approval", text)
-        self.assertIn("next_stage", text)
-        self.assertIn("mesmo `application_id` e `run_id`", text)
-        self.assertIn("Não executar etapa posterior manualmente", text)
-        self.assertNotIn("permanece uma ação separada", text)
+        self.assertIn("intake:resume", text)
+        self.assertIn("fit-map:finalize", text)
+        self.assertIn("cv:deliver", text)
+        self.assertIn("receipt direto", text)
+        self.assertIn("sempre com o mesmo `application_id`", text)
+        self.assertNotIn("plano serial", text.casefold())
 
     def test_governance_docs_agree_on_post_processing_boundary(self) -> None:
         agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")

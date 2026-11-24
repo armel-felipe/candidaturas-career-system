@@ -170,6 +170,32 @@ class IntakeSQLiteScopeTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["reason"], "explicit_application_scope_required")
 
+    def test_resume_rehydrates_missing_job_description_from_canonical_database(self):
+        source = self._source(
+            application_id="notion_625",
+            company="Keeta",
+            role="Sales Operations Manager",
+            text="Descricao canonica da Keeta " * 80,
+        )
+        self._start(source)
+        paths = application_context.paths_for(
+            source.application_id, root=self.applications_dir
+        )
+        paths.job_description.unlink()
+
+        with mock.patch.object(application_context, "ROOT", self.root), mock.patch.object(
+            application_context, "CAREER_STATE", self.career_state
+        ), mock.patch.object(
+            application_context, "APPLICATIONS_DIR", self.applications_dir
+        ), mock.patch.object(intake, "ROOT", self.root):
+            result = intake.resume(
+                application_id=source.application_id, database=self.database
+            )
+
+        self.assertEqual(result["status"], "active_intake_ready")
+        self.assertEqual(result["next_required_step"], "run_template")
+        self.assertEqual(paths.job_description.read_text(encoding="utf-8"), source.text)
+
     def test_request_bundle_without_application_scope_does_not_write_file(self):
         output_path = self.root / "intake_request.json"
 

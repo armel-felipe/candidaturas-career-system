@@ -6,6 +6,11 @@ from scripts import validate_project_structure
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def test_hermes_snapshot_roots_are_explicitly_ignored() -> None:
+    assert "hermes-src-0.18.2" in validate_project_structure.IGNORED_PARTS
+    assert "hermes-src.backup-2026-09-10" in validate_project_structure.IGNORED_PARTS
+
+
 def test_agents_skill_root_is_canonical_and_valid(capsys):
     assert (ROOT / ".agents" / "skills" / "career-system" / "SKILL.md").is_file()
     assert not (ROOT / ".opencode").exists()

@@ -29,8 +29,10 @@ from career.services import project as project_service
 from career.services import review as review_service
 from career.services import workflow_reset as workflow_reset_service
 from career.services.database import Database
+from career.services.harness_command_store import HarnessCommandStore
 from career.services.persistence.application_repository import ApplicationNotFoundError
 from career.services.reconciliation import Reconciler
+from career.services.runtime_mode import ensure_cellular_route_allowed
 from career.services.session_memory import SessionMemoryService
 from career.cells.executor import CellExecutor
 from career.cells.serial import serial_stage_report
@@ -68,6 +70,9 @@ def build_parser() -> argparse.ArgumentParser:
     harness_approval.add_argument("approval_id")
     harness_execute_approval = harness_sub.add_parser("execute-approval")
     harness_execute_approval.add_argument("approval_id")
+    harness_watchdog = harness_sub.add_parser("watchdog")
+    harness_watchdog.add_argument("--stale-after-seconds", type=int, default=300)
+    harness_watchdog.add_argument("--limit", type=int, default=100)
 
     notion = subparsers.add_parser("notion")
     notion_sub = notion.add_subparsers(dest="action", required=True)
@@ -355,7 +360,9 @@ def build_parser() -> argparse.ArgumentParser:
     applications_inspect_run.add_argument("--application-id", required=True)
     applications_inspect_run.add_argument("--run-id", required=True)
     applications_reconcile = applications_sub.add_parser("reconcile")
-    applications_reconcile.add_argument("--application-id", required=True)
+    applications_reconcile_target = applications_reconcile.add_mutually_exclusive_group(required=True)
+    applications_reconcile_target.add_argument("--application-id")
+    applications_reconcile_target.add_argument("--all", action="store_true")
     applications_reconcile.add_argument("--input-root", default=str(Path.cwd()))
     applications_reconcile.add_argument("--db")
     applications_reconcile_mode = applications_reconcile.add_mutually_exclusive_group()
@@ -455,6 +462,14 @@ def build_parser() -> argparse.ArgumentParser:
     query.add_argument("--limit", type=int)
     query.add_argument("--offset", type=int, default=0)
     query.add_argument("--list-filters", action="store_true")
+
+    mcp = subparsers.add_parser("mcp", help="MCP server facade over the canonical harness")
+    mcp_sub = mcp.add_subparsers(dest="action", required=True)
+    mcp_serve = mcp_sub.add_parser("serve")
+    mcp_serve.add_argument("--host", default=None)
+    mcp_serve.add_argument("--port", type=int, default=None)
+    mcp_serve.add_argument("--token", default=None)
+    mcp_serve.add_argument("--max-parallel", type=int, default=None)
     return parser
 
 
@@ -771,7 +786,27 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(str(exc))
 
+    if args.command == "mcp":
+        from career.services.mcp_server import serve
+
+        return serve(
+            host=args.host,
+            port=args.port,
+            token=args.token,
+            max_parallel=args.max_parallel,
+        )
+
     if args.command == "harness":
+        if args.action == "watchdog":
+            database = application_context_service.canonical_database(root=Path.cwd())
+            try:
+                _dump(HarnessCommandStore(database).diagnose_stalled(
+                    stale_after_seconds=args.stale_after_seconds,
+                    limit=args.limit,
+                ))
+            finally:
+                database.close()
+            return 0
         supervisor = HarnessSupervisor(Path.cwd())
         if args.action in {"route", "handle"}:
             result = supervisor.handle_message(
@@ -1057,6 +1092,8 @@ def main(argv: list[str] | None = None) -> int:
                 fit_map_path=fit_map,
                 job_description_path=job_description,
                 registry_path=registry,
+                application_id=args.application_id,
+                database=state_store.database,
             )
             _dump(result)
             return 0
@@ -1070,6 +1107,8 @@ def main(argv: list[str] | None = None) -> int:
                 fit_map_path=fit_map,
                 job_description_path=job_description,
                 registry_path=registry,
+                application_id=args.application_id,
+                database=state_store.database,
             )
             _dump(result)
             return 0
@@ -1125,6 +1164,12 @@ def main(argv: list[str] | None = None) -> int:
             _dump(result)
             return 1 if result.get("approval_blockers") else 0
         if args.action == "approve":
+            # Approval is scoped to the canonical source, not only to the
+            # already-rendered DOCX.  This prevents a stale/invalid
+            # cv_content.json from being approved again after regeneration.
+            cv_content_service.validate_cv_content(
+                app_paths.cv_content, application_paths=app_paths
+            )
             fit_map_path = app_paths.fit_map
             report_path = app_paths.cv_review_report
             polish_report_path = app_paths.polish_review
@@ -1303,6 +1348,12 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 database.close()
         if args.action in {"plan", "run", "repair", "inspect-run"}:
+            if args.action in {"plan", "run", "repair"}:
+                try:
+                    ensure_cellular_route_allowed(args.action)
+                except (RuntimeError, ValueError) as exc:
+                    _dump_error(exc)
+                    return 1
             if args.action == "run" and args.run_agent:
                 try:
                     result = applications_v2_service.run_explicit_cellular(
@@ -1376,10 +1427,13 @@ def main(argv: list[str] | None = None) -> int:
             database = Database(db_path=args.db) if args.db else Database()
             try:
                 database.migrate()
-                report = Reconciler(database, Path(args.input_root)).reconcile(
-                    args.application_id,
-                    "apply" if args.apply else "dry-run",
-                )
+                reconciler = Reconciler(database, Path(args.input_root))
+                mode = "apply" if args.apply else "dry-run"
+                if args.all:
+                    summary = reconciler.reconcile_all(mode)
+                    _dump(summary)
+                    return 0 if summary["status"] in {"ready", "reconciled"} else 2
+                report = reconciler.reconcile(args.application_id, mode)
                 _dump({
                     "application_id": report.application_id,
                     "status": report.status,

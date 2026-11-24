@@ -12,6 +12,152 @@ from career.cells.capabilities import (
     canonical_python_executable,
     canonical_subprocess_environment,
 )
+from career.services.database import Database
+from career.services.persistence.analysis_repository import AnalysisRepository
+from career.services.persistence.artifact_repository import ArtifactRepository
+from career.services.persistence.path_portability import resolve_artifact_path
+from career.utils import sha256_file, utc_now_iso, write_json
+
+
+DELIVERY_TARGET = "01_armel/Curriculos/personalizados"
+
+
+def register_verified_delivery(
+    *,
+    database: Database,
+    application_id: str,
+    artifact_path: Path,
+    delivery_report_path: Path,
+    receipt_path: Path,
+    workspace_root: Path | None = None,
+) -> dict[str, str]:
+    """Publish a successful direct delivery as an idempotent SQLite receipt.
+
+    The external report proves that rclone returned ``delivered``.  This
+    function binds that result to the current approved artifact before writing
+    the scoped receipt consumed by the canonical application projection.
+    """
+
+    root = (workspace_root or ROOT).resolve()
+    artifact_path = artifact_path.resolve()
+    delivery_report_path = delivery_report_path.resolve()
+    receipt_path = receipt_path.resolve()
+    if not artifact_path.is_file():
+        raise ValueError("delivered artifact does not exist")
+    if not delivery_report_path.is_file():
+        raise ValueError("delivery report does not exist")
+
+    try:
+        delivery_report = json.loads(delivery_report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("delivery report is not valid JSON") from exc
+    if not isinstance(delivery_report, dict) or delivery_report.get("status") != "delivered":
+        raise ValueError("delivery report is not a confirmed delivery")
+
+    database.migrate()
+    artifacts = ArtifactRepository(database, workspace_root=root)
+    # A candidate can legitimately hold more than one ``cv`` artifact version
+    # sharing the same path and bytes, differing only by ``source_revision_id``
+    # (for example after re-finalizing the FIT_MAP while the DOCX stayed
+    # byte-identical). Delivery must bind to the artifact of the current
+    # FIT_MAP revision, so resolve that revision first and require a single
+    # match inside it instead of a single match across all history.
+    def _current_fit_map_revision_id() -> str | None:
+        try:
+            return AnalysisRepository(database).get_current(application_id).revision_id
+        except Exception:
+            return None
+
+    current_revision_id = _current_fit_map_revision_id()
+    matched = []
+    for artifact in artifacts.list_for_application(application_id, kinds={"cv"}):
+        if not artifact.path:
+            continue
+        resolved = resolve_artifact_path(
+            Path(artifact.path),
+            root=root,
+            expected_hash=artifact.content_hash,
+        )
+        if resolved.resolve() == artifact_path and artifact.content_hash == sha256_file(artifact_path):
+            matched.append(artifact)
+
+    candidates = [
+        artifact
+        for artifact in matched
+        if current_revision_id and artifact.source_revision_id == current_revision_id
+    ]
+    if not candidates and len(matched) == 1:
+        candidates = matched
+    if len(candidates) != 1:
+        raise ValueError(
+            "confirmed delivery is not bound to exactly one current CV artifact"
+            f" (revision={current_revision_id}, matches={len(candidates)}, total={len(matched)})"
+        )
+
+    artifact = candidates[0]
+    validation = artifacts.validate_path(artifact.artifact_id)
+    if not validation.valid:
+        raise ValueError(f"delivered CV artifact is not approved: {validation.reason}")
+
+    receipt_payload: dict[str, Any] = {
+        "status": "delivered",
+        "channel": "onedrive",
+        "application_id": application_id,
+        "artifact_version_id": artifact.artifact_id,
+        "artifact_hash": artifact.content_hash,
+        "source_revision_id": artifact.source_revision_id,
+        "positioning_revision_id": artifact.positioning_revision_id,
+        "run_id": artifact.run_id,
+        "destination": str(delivery_report.get("destination") or ""),
+        "delivery_report_path": str(delivery_report_path),
+        "delivery_report_hash": sha256_file(delivery_report_path),
+    }
+    write_json(receipt_path, receipt_payload)
+    receipt_hash = sha256_file(receipt_path)
+    delivery_id = f"delivery-{application_id}-{artifact.artifact_id}"
+    now = utc_now_iso()
+    with database.transaction(immediate=True) as conn:
+        conn.execute(
+            """
+            INSERT INTO deliveries
+                (delivery_id, application_id, artifact_version_id, channel, target,
+                 status, report_path, report_hash, payload_json, delivered_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(delivery_id) DO UPDATE SET
+                status = excluded.status,
+                target = excluded.target,
+                report_path = excluded.report_path,
+                report_hash = excluded.report_hash,
+                payload_json = excluded.payload_json,
+                delivered_at = excluded.delivered_at
+            """,
+            (
+                delivery_id,
+                application_id,
+                artifact.artifact_id,
+                "onedrive",
+                DELIVERY_TARGET,
+                "delivered",
+                str(receipt_path),
+                receipt_hash,
+                json.dumps(receipt_payload, ensure_ascii=False, sort_keys=True),
+                now,
+            ),
+        )
+    from career.services.applications_v2 import synchronize_application_projection
+
+    synchronize_application_projection(
+        application_id,
+        database,
+        workspace_root=root,
+    )
+    return {
+        "status": "delivered",
+        "delivery_id": delivery_id,
+        "artifact_version_id": artifact.artifact_id,
+        "receipt_path": str(receipt_path),
+        "destination": str(delivery_report.get("destination") or ""),
+    }
 
 
 class CanonicalDeliveryCellAdapter:

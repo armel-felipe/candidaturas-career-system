@@ -13,6 +13,7 @@ from _bootstrap import bootstrap
 
 ROOT = bootstrap()
 from career.services import application_context
+from career.services.delivery import register_verified_delivery
 DEFAULT_DELIVERY_REPORT = ROOT / "outputs" / "_tmp" / "delivery_report.json"
 DEFAULT_COMBINED_REPORT = ROOT / "outputs" / "_tmp" / "cv_deliver_report.json"
 
@@ -70,6 +71,7 @@ def main() -> int:
     parser.add_argument("--polish-report")
     parser.add_argument("--delivery-report", default=str(DEFAULT_DELIVERY_REPORT))
     parser.add_argument("--combined-report", default=str(DEFAULT_COMBINED_REPORT))
+    parser.add_argument("--delivery-filename", help="Optional remote basename when the canonical name is locked.")
     parser.add_argument("--dry-run", action="store_true", help="Run approval and rclone delivery dry-run.")
     parser.add_argument("--timeout", type=int, default=180)
     args = parser.parse_args()
@@ -170,6 +172,8 @@ def main() -> int:
         "--timeout",
         str(args.timeout),
     ]
+    if args.delivery_filename:
+        deliver_command.extend(["--filename", args.delivery_filename])
     if args.dry_run:
         deliver_command.append("--dry-run")
     delivery = run(deliver_command, timeout=args.timeout)
@@ -194,6 +198,31 @@ def main() -> int:
         write_report(combined_report, payload)
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 6
+
+    if not args.dry_run:
+        database = application_context.canonical_database()
+        try:
+            payload["canonical_receipt"] = register_verified_delivery(
+                database=database,
+                application_id=args.application_id,
+                artifact_path=artifact,
+                delivery_report_path=delivery_report,
+                receipt_path=application_paths.app_dir / "delivery_receipt.json",
+                workspace_root=ROOT,
+            )
+        except (OSError, ValueError) as exc:
+            payload.update(
+                {
+                    "status": "failed",
+                    "error": "canonical_delivery_receipt_failed",
+                    "receipt_error": str(exc),
+                }
+            )
+            write_report(combined_report, payload)
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 7
+        finally:
+            database.close()
 
     payload["status"] = "approved_and_delivered" if not args.dry_run else "approved_and_delivery_dry_run_ok"
     write_report(combined_report, payload)

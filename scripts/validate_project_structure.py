@@ -29,6 +29,7 @@ FORBIDDEN_PATHS = [
 
 REQUIRED_SKILLS = [
     "application-keyword-table",
+    "apresentacao-gupy",
     "career-fit-analysis",
     "career-system",
     "cover-letter",
@@ -83,6 +84,8 @@ IGNORED_PARTS = {
     ".worktrees",
     "hermes",
     "hermes-src",
+    "hermes-src-0.18.2",
+    "hermes-src.backup-2026-09-10",
 }
 
 FORBIDDEN_TEXT = [

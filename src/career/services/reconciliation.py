@@ -10,12 +10,17 @@ from typing import Any, Iterable
 from uuid import uuid4
 
 from career.services.database import Database
+from career.services.applications_v2 import (
+    build_sqlite_application_projection,
+    synchronize_application_projection,
+)
 from career.services.persistence.analysis_repository import AnalysisRepository
 from career.services.persistence.application_repository import (
     ApplicationIdentity,
     ApplicationRepository,
     ApplicationResolutionError,
 )
+from career.services.persistence.artifact_repository import ArtifactRepository
 from career.services.persistence.gate_repository import GateRepository
 from career.utils import sha256_file, sha256_text, utc_now_iso
 
@@ -464,17 +469,19 @@ class Reconciler:
         )
         kinds = {str(row["kind"]) for row in rows}
         blockers: list[str] = []
-        if "identity" not in kinds:
-            blockers.append("missing_identity")
-        if "job_description" not in kinds:
+        try:
+            applications.get_latest_job_description(application.application_id)
+            has_canonical_job_description = True
+        except ValueError:
+            has_canonical_job_description = False
+        if "job_description" not in kinds and not has_canonical_job_description:
             blockers.append("missing_job_description")
-        if "fit_map" not in kinds:
-            blockers.append("missing_fit_map")
         warnings: list[str] = []
         try:
             revision_id = AnalysisRepository(self.database).get_current(application.application_id).revision_id
         except ValueError:
             revision_id = None
+        if "fit_map" not in kinds and revision_id is None:
             blockers.append("missing_fit_map_revision")
         if revision_id is not None and not GateRepository(self.database).is_satisfied(
             application.application_id,
@@ -498,32 +505,133 @@ class Reconciler:
                 0,
                 tuple(dict.fromkeys(warnings)),
             )
-        now = utc_now_iso()
-        with self.database.transaction(immediate=True) as conn:
-            conn.execute(
-                "INSERT INTO workflow_events (application_id, event, fingerprint, metadata, created_at) VALUES (?, ?, ?, ?, ?)",
-                (
-                    application.application_id,
-                    "legacy_reconciled",
-                    application.fingerprint,
-                    json.dumps(
-                        {
-                            "source": "phase5",
-                            "verification_status": "historical_unverified"
-                            if warnings
-                            else "verified",
-                        }
-                    ),
-                    now,
-                ),
-            )
+        synced = synchronize_application_projection(
+            application.application_id,
+            self.database,
+            workspace_root=self.input_root,
+            event_name="legacy_reconciled" if rows else "canonical_reconciled",
+            event_metadata={
+                "source": "phase5" if rows else "canonical_projection",
+                "verification_status": "historical_unverified"
+                if warnings
+                else "verified",
+                "fit_map_revision_id": revision_id,
+            },
+        )
         return ReconciliationReport(
             application.application_id,
             "historical_unverified" if warnings else "reconciled",
             (),
-            1,
+            1 if synced["changed"] else 0,
             tuple(dict.fromkeys(warnings)),
         )
+
+    def reconcile_projection(
+        self,
+        application_id: str,
+        mode: str = "dry-run",
+    ) -> ReconciliationReport:
+        """Reconcile the denormalized row from canonical SQLite evidence.
+
+        Unlike the historical migration path above, this operation does not
+        require legacy JSON records or a complete fit-map history.  It is the
+        safe repair used by the direct bot runtime and by the bulk command.
+        """
+        if mode not in {"dry-run", "apply"}:
+            raise ValueError("mode must be dry-run or apply")
+        application = ApplicationRepository(self.database).resolve(application_id=application_id)
+        if mode == "dry-run":
+            build_sqlite_application_projection(
+                application.application_id,
+                self.database,
+                workspace_root=self.input_root,
+            )
+            return ReconciliationReport(application.application_id, "ready", (), 0)
+        synced = synchronize_application_projection(
+            application.application_id,
+            self.database,
+            workspace_root=self.input_root,
+            event_name="canonical_projection_reconciled",
+        )
+        return ReconciliationReport(
+            application.application_id,
+            "reconciled",
+            (),
+            1 if synced["changed"] else 0,
+        )
+
+    def reconcile_all(self, mode: str = "dry-run") -> dict[str, Any]:
+        """Repair every active application from its canonical projection."""
+        if mode not in {"dry-run", "apply"}:
+            raise ValueError("mode must be dry-run or apply")
+        rows = self.database.fetch_all(
+            "SELECT id FROM applications WHERE status = 'active' ORDER BY id"
+        )
+        reconciled_count = 0
+        unchanged_count = 0
+        blockers: list[dict[str, str]] = []
+        for row in rows:
+            application_id = str(row["id"])
+            try:
+                report = self.reconcile_projection(application_id, mode)
+            except (
+                ApplicationResolutionError,
+                KeyError,
+                OSError,
+                RuntimeError,
+                ValueError,
+            ) as exc:
+                blockers.append(
+                    {
+                        "application_id": application_id,
+                        "reason": f"{type(exc).__name__}:{exc}",
+                    }
+                )
+                continue
+            if report.applied_changes:
+                reconciled_count += report.applied_changes
+            else:
+                unchanged_count += 1
+        blocked_count = len(blockers)
+        return {
+            "status": "blocked" if blocked_count else ("reconciled" if mode == "apply" else "ready"),
+            "mode": mode,
+            "application_count": len(rows),
+            "reconciled_count": reconciled_count,
+            "unchanged_count": unchanged_count,
+            "blocked_count": blocked_count,
+            "blockers": blockers,
+        }
+
+    def _scoped_path(self, application_id: str, filename: str) -> str | None:
+        candidate = (
+            self.input_root
+            / ".career-state"
+            / "applications_v2"
+            / application_id
+            / filename
+        )
+        if not candidate.is_file():
+            return None
+        return str(candidate.relative_to(self.input_root))
+
+    def _current_cv_path(self, application_id: str, revision_id: str) -> str | None:
+        artifacts = ArtifactRepository(self.database, workspace_root=self.input_root)
+        candidates = [
+            artifact
+            for artifact in artifacts.list_for_application(application_id, kinds={"cv"})
+            if artifact.source_revision_id == revision_id
+            and artifact.status == "review_passed"
+            and artifact.path
+        ]
+        for artifact in candidates:
+            if artifacts.validate_path(artifact.artifact_id).valid:
+                path = Path(str(artifact.path))
+                try:
+                    return str(path.resolve().relative_to(self.input_root))
+                except ValueError:
+                    return artifact.path
+        return None
 
 
 def classify_legacy_record(path: Path, root: Path) -> tuple[LegacyClassification | None, MigrationConflict | None]:

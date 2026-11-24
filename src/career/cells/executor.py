@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
+import re
 import threading
 from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
@@ -325,6 +327,25 @@ class CellExecutor:
             finally:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
+    @staticmethod
+    def _reservation_owner_is_alive(worker_id: str) -> bool:
+        """Detect an abandoned local worker without stealing live leases.
+
+        Production cellular workers include their PID as the penultimate
+        numeric component of ``worker_id``. Arbitrary test/legacy worker IDs
+        remain conservative and are treated as alive.
+        """
+        match = re.search(r"-(\d+)-\d+$", str(worker_id or ""))
+        if match is None:
+            return True
+        try:
+            os.kill(int(match.group(1)), 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+
     def _reserve_node_for_execution(
         self,
         paths: ApplicationPaths,
@@ -493,7 +514,9 @@ class CellExecutor:
             and bool(expiry)
             and expiry > now
         )
+        orphaned_active_lease = False
         if active_lease:
+            reserved_by = str(row["reserved_by"] or "")
             active_manifest = (
                 paths.cells_dir / node_id / str(latest_attempt) / "manifest.json"
             )
@@ -530,25 +553,28 @@ class CellExecutor:
                     manifest.get(key) == value
                     for key, value in expected_active.items()
                 ):
-                    return {
-                        "status": "awaiting_agent",
-                        "run_id": run_id,
-                        "node_id": node_id,
-                        "next_attempt": latest_attempt,
-                        "handoff_manifest_path": str(active_manifest.resolve()),
-                        "handoff_path": str(
-                            active_handoff.resolve()
-                            if active_handoff.is_file()
-                            else normal_request.resolve()
-                        ),
-                    }
-            return {
-                "status": "blocked",
-                "run_id": run_id,
-                "node_id": node_id,
-                "next_attempt": latest_attempt + 1,
-                "blocker_reason": "active_analyze_fit_lease",
-            }
+                    if self._reservation_owner_is_alive(reserved_by):
+                        return {
+                            "status": "awaiting_agent",
+                            "run_id": run_id,
+                            "node_id": node_id,
+                            "next_attempt": latest_attempt,
+                            "handoff_manifest_path": str(active_manifest.resolve()),
+                            "handoff_path": str(
+                                active_handoff.resolve()
+                                if active_handoff.is_file()
+                                else normal_request.resolve()
+                            ),
+                        }
+                    orphaned_active_lease = True
+            if not orphaned_active_lease:
+                return {
+                    "status": "blocked",
+                    "run_id": run_id,
+                    "node_id": node_id,
+                    "next_attempt": latest_attempt + 1,
+                    "blocker_reason": "active_analyze_fit_lease",
+                }
 
         manifest_path = (
             paths.cells_dir / node_id / str(latest_attempt) / "manifest.json"
@@ -567,6 +593,9 @@ class CellExecutor:
             "draft_binding" in normalized_blocker
             or "draft binding" in normalized_blocker
         )
+        if orphaned_active_lease:
+            stale_binding = True
+            blocker_reason = "orphaned_analyze_fit_lease"
         binding_path = paths.app_dir / "fit_map.draft.binding.json"
         has_external_inputs = paths.fit_map_draft.is_file() or binding_path.is_file()
         if not stale_binding and has_external_inputs:
@@ -607,7 +636,8 @@ class CellExecutor:
         # manifest path used by the normal analyze_fit flow.
         with self.database.transaction(immediate=True) as conn:
             current = conn.execute(
-                """SELECT status, latest_attempt, reservation_expires_at
+                """SELECT status, latest_attempt, reserved_by,
+                          reservation_expires_at
                      FROM cell_nodes
                     WHERE run_id = ? AND node_id = ?""",
                 (run_id, node_id),
@@ -620,7 +650,10 @@ class CellExecutor:
                 and bool(current_expiry)
                 and current_expiry > now
             )
-            if current_active:
+            current_owner_alive = self._reservation_owner_is_alive(
+                str(current["reserved_by"] or "")
+            )
+            if current_active and current_owner_alive:
                 return {
                     "status": "blocked",
                     "run_id": run_id,
@@ -691,6 +724,8 @@ class CellExecutor:
             "run_id": run_id,
             "node_id": node_id,
             "next_attempt": latest_attempt + 1,
+            "dispatchable": True,
+            "worker_id": self.worker_id,
             "blocker_reason": blocker_reason or "stale_analyze_fit_binding",
             "handoff_manifest_path": str(prepared.manifest_path.resolve()),
             "handoff_path": str(handoff_path.resolve()),

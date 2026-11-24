@@ -11,6 +11,30 @@ from career.services.application_context import canonical_database
 from career.services.harness_command_store import HarnessCommandStore
 
 
+def test_completed_reply_covers_resume_payload_without_display_text():
+    reply = worker._completed_reply(
+        {
+            "status": "completed",
+            "result": {
+                "status": "active_intake_ready",
+                "active_intake": {
+                    "application_id": "notion_626",
+                    "company": "99",
+                    "role": "Sales Operations Sr. Manager",
+                },
+                "resume": {"action": "run_template"},
+                "next_required_step": "run_template",
+            },
+        },
+        "completed",
+        "com relação a vaga id 626 do notion, pode retomar a análise?",
+    )
+
+    assert reply is not None
+    assert "notion_626" in reply
+    assert "run_template" in reply
+
+
 def test_worker_delivers_nested_supervisor_block_reply(tmp_path, monkeypatch):
     dispatch_dir = tmp_path / "dispatch"
     dispatch_dir.mkdir()
@@ -193,6 +217,114 @@ def test_worker_delivers_completed_cv_reply_when_specialist_has_no_display_text(
 
     assert result["status"] == "completed"
     assert "CV" in result["reply_text"]
+    assert delivered == [result["reply_text"]]
+
+
+def test_worker_unwraps_real_process_message_envelope_for_completed_cv(
+    tmp_path, monkeypatch
+):
+    dispatch_dir = tmp_path / "dispatch"
+    dispatch_dir.mkdir()
+    write_json(
+        dispatch_dir / "request.json",
+        {
+            "message_id": "m-cv-real-envelope",
+            "message": "pode gerar o cv",
+            "runtime_context": {},
+            "decision": "block",
+            "dispatch_action": "awaiting_agent",
+            "scope": {},
+        },
+    )
+    write_json(
+        dispatch_dir / "status.json",
+        {"status": "awaiting_agent", "request_id": "m-cv-real-envelope"},
+    )
+    write_json(
+        dispatch_dir / "lease.json",
+        {
+            "owner": "worker",
+            "pid": os.getpid(),
+            "expires_at": "2099-01-01T00:00:00+00:00",
+        },
+    )
+    monkeypatch.setattr(
+        worker,
+        "process_message",
+        lambda *_args, **_kwargs: {
+            "status": "completed",
+            "result": {
+                "status": "completed",
+                "channel": "telegram",
+                "message": "pode gerar o cv",
+                "result": {
+                    "status": "completed",
+                    "application_id": "app-cv",
+                    "requested_steps": ["cv"],
+                    "stages": [{"status": "completed", "step": "cv"}],
+                },
+            },
+        },
+    )
+    delivered = []
+    monkeypatch.setattr(
+        worker,
+        "_deliver_reply",
+        lambda reply_text: delivered.append(reply_text) or {"status": "sent"},
+    )
+
+    result = worker.run_worker(dispatch_dir)
+
+    assert result["status"] == "completed"
+    assert "CV" in result["reply_text"]
+    assert delivered == [result["reply_text"]]
+
+
+def test_worker_delivers_completed_onedrive_reply_when_delivery_has_no_display_text(
+    tmp_path, monkeypatch
+):
+    dispatch_dir = tmp_path / "dispatch"
+    dispatch_dir.mkdir()
+    write_json(
+        dispatch_dir / "request.json",
+        {
+            "message_id": "m-onedrive-completed",
+            "message": "pode enviar o cv para o onedrive",
+            "runtime_context": {},
+            "decision": "block",
+            "dispatch_action": "awaiting_agent",
+            "scope": {},
+        },
+    )
+    write_json(dispatch_dir / "status.json", {"status": "awaiting_agent"})
+    write_json(
+        dispatch_dir / "lease.json",
+        {"owner": "worker", "pid": os.getpid(), "expires_at": "2099-01-01T00:00:00+00:00"},
+    )
+    monkeypatch.setattr(
+        worker,
+        "process_message",
+        lambda *_args, **_kwargs: {
+            "status": "completed",
+            "result": {
+                "status": "completed",
+                "application_id": "app-cv",
+                "requested_steps": ["onedrive"],
+                "stages": [{"status": "completed", "step": "onedrive"}],
+            },
+        },
+    )
+    delivered = []
+    monkeypatch.setattr(
+        worker,
+        "_deliver_reply",
+        lambda reply_text: delivered.append(reply_text) or {"status": "sent"},
+    )
+
+    result = worker.run_worker(dispatch_dir)
+
+    assert result["status"] == "completed"
+    assert result["reply_text"] == "O CV existente foi entregue ao OneDrive."
     assert delivered == [result["reply_text"]]
 
 

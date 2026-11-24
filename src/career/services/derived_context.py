@@ -196,7 +196,10 @@ def normalize_job(
     metadata = _extract_metadata(lines)
     company = metadata.get("company") or active.company
     role = _extract_markdown_title(lines) or active.role
-    language = _infer_language(description)
+    # The intake persists the CV language from the FULL job_description.md (header
+    # included); detect here on the same text so a mixed-language document cannot
+    # yield a different language in the derived packs.
+    language = _infer_language(text)
 
     active_context = {
         "kind": "active_context",
@@ -565,7 +568,102 @@ def build_all_for_fit_map(
     application_paths: ApplicationPaths | None = None,
 ) -> dict[str, Any]:
     ensure(application_paths is not None, "explicit_application_scope_required")
-    return normalize_job(application_paths)
+    normalized = normalize_job(application_paths)
+    if application_paths.fit_map.is_file():
+        _materialize_application_generation_packs(application_paths, normalized)
+    return normalized
+
+
+def _materialize_application_generation_packs(
+    application_paths: ApplicationPaths,
+    normalized: dict[str, Any],
+) -> None:
+    """Materialize post-FIT generation inputs in the application boundary.
+
+    The pre-FIT normalization path intentionally writes only the job packs.
+    Once a scoped FIT_MAP exists, the same CLI entrypoint must also create the
+    generation packs expected by direct local agents.  The old module-level
+    pack builders target the legacy global directory, so this boundary writes
+    the compact payloads explicitly beside the application instead.
+    """
+    fit_map = read_json(application_paths.fit_map)
+    job_text = read_text(application_paths.job_description)
+    identity = read_json(application_paths.identity) if application_paths.identity.is_file() else {}
+    role = str(fit_map.get("cargo") or identity.get("role") or "vaga")
+    company = str(fit_map.get("empresa") or identity.get("company") or "empresa")
+    language = _infer_cv_language(fit_map, ActiveJobContext(
+        job_description_path=application_paths.job_description,
+        fingerprint=sha256_file(application_paths.job_description),
+        company=company,
+        role=role,
+        source_type=str(identity.get("source_type") or "application_source"),
+        source_id=str(identity.get("source_id") or "") or None,
+    ))
+    lines = [line.strip(" -•\t") for line in job_text.splitlines() if line.strip()]
+    selected = fit_map.get("historias_selecionadas", {}) if isinstance(fit_map.get("historias_selecionadas"), dict) else {}
+    keywords = [
+        str(item.get("keyword") or "").strip()
+        for item in sorted(
+            [entry for entry in fit_map.get("keywords_habilidade_ats", []) if isinstance(entry, dict)],
+            key=lambda item: int(item.get("prioridade") or 999),
+        )
+        if str(item.get("keyword") or "").strip()
+    ]
+    source = {
+        "fit_map_path": str(application_paths.fit_map.resolve()),
+        "job_description_path": str(application_paths.job_description.resolve()),
+        "fingerprint": sha256_file(application_paths.job_description),
+    }
+    identity_payload = {"cargo": role, "empresa": company, "language": language}
+    requirements = lines[:6]
+    responsibilities = lines[6:12] or requirements[:4]
+    packs = {
+        "cv_input_pack.json": {
+            "kind": "cv_input_pack", "created_at": utc_now_iso(), "source": source,
+            "job_identity": identity_payload, "dor_central": fit_map.get("dor_central"),
+            "requirements": requirements, "responsibilities": responsibilities,
+            "selected_stories": selected, "keywords_para_ats": fit_map.get("keywords_para_ats", keywords),
+            "top8_keywords": keywords[:8], "gaps_sem_cobertura": fit_map.get("gaps_sem_cobertura", []),
+            "objecoes": fit_map.get("objecoes", []),
+        },
+        "cv_content_seed.json": {
+            "kind": "cv_content_seed", "created_at": utc_now_iso(), "source": source,
+            "job_identity": identity_payload, "dor_central": fit_map.get("dor_central"),
+            "top8_keywords": keywords[:8], "selected_stories": selected,
+            "requirements": requirements, "responsibilities": responsibilities,
+        },
+        "feras_input_pack.json": {
+            "kind": "feras_input_pack", "created_at": utc_now_iso(), "source": source,
+            "job_identity": identity_payload, "dor_central": fit_map.get("dor_central"),
+            "selected_stories": selected, "keywords_para_ats": fit_map.get("keywords_para_ats", keywords),
+            "objecoes": fit_map.get("objecoes", []),
+        },
+        "habilidades_input_pack.json": {
+            "kind": "habilidades_input_pack", "created_at": utc_now_iso(), "source": source,
+            "job_identity": identity_payload, "keywords_para_ats": fit_map.get("keywords_para_ats", keywords),
+            "gaps_sem_cobertura": fit_map.get("gaps_sem_cobertura", []), "selected_stories": selected,
+        },
+        "cover_letter_input_pack.json": {
+            "kind": "cover_letter_input_pack", "created_at": utc_now_iso(), "source": source,
+            "job_identity": identity_payload, "dor_central": fit_map.get("dor_central"),
+            "selected_stories": selected, "keywords_para_ats": fit_map.get("keywords_para_ats", keywords),
+            "gaps_sem_cobertura": fit_map.get("gaps_sem_cobertura", []),
+        },
+    }
+    application_paths.derived_dir.mkdir(parents=True, exist_ok=True)
+    for filename, payload in packs.items():
+        write_json(application_paths.derived_dir / filename, payload)
+
+    manifest_path = application_paths.derived_dir / "manifest.json"
+    manifest = read_json(manifest_path) if manifest_path.is_file() else normalized.get("manifest", {})
+    outputs = manifest.setdefault("outputs", {})
+    for filename in packs:
+        path = application_paths.derived_dir / filename
+        outputs[filename.removesuffix(".json")] = {
+            "path": str(path), "exists": True, "bytes": path.stat().st_size, "sha256": sha256_file(path)
+        }
+    manifest["created_at"] = utc_now_iso()
+    write_json(manifest_path, manifest)
 
 
 def build_active_context(active: ActiveJobContext | None = None) -> dict[str, Any]:
@@ -591,7 +689,7 @@ def build_job_extract(active: ActiveJobContext | None = None) -> dict[str, Any]:
                "job_identity": {"company": _extract_metadata(lines).get("company") or active.company,
                                 "role": _extract_markdown_title(lines) or active.role,
                                 "location": _extract_metadata(lines).get("location") or "",
-                                "language": _infer_language(description)},
+                                "language": _infer_language(text)},
                "description_stats": {"chars": len(description),
                                     "lines": len([l for l in description.splitlines() if l.strip()]),
                                     "sections": len(sections)},
@@ -664,7 +762,7 @@ def build_job_keywords(active: ActiveJobContext | None = None, *, job_extract: d
     )
     payload = {"kind": "job_keywords", "created_at": utc_now_iso(),
                "source": {"job_description_path": _relative(active.job_description_path), "fingerprint": active.fingerprint},
-               "language": (job_extract or {}).get("job_identity", {}).get("language") or _infer_language(description),
+               "language": (job_extract or {}).get("job_identity", {}).get("language") or _infer_language(text),
                "matched_keywords": matched[:40],
                "fallback_requirement_lines": _extract_requirement_lines(job_sections or build_job_sections(active, job_extract=job_extract))[:15],
                "top_focus_terms": [m["term"] for m in matched[:12]]}

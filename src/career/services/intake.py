@@ -15,7 +15,11 @@ from career.services import fit_map as fit_map_service
 from career.services import notion as notion_service
 from career.services import project as project_service
 from career.services.database import Database
-from career.services.persistence.application_repository import ApplicationRecord
+from career.services.job_text import html_to_job_text, normalize_job_title
+from career.services.persistence.application_repository import (
+    ApplicationNotFoundError,
+    ApplicationRecord,
+)
 from career.tasks.registry import run_task
 from career.utils import (
     ValidationFailure,
@@ -261,7 +265,7 @@ def _saved_job_metadata_hints_for_url(url: str) -> dict[str, str]:
             continue
         hints = {
             "company": str(item.get("company") or "").strip(),
-            "role": str(item.get("title") or "").strip(),
+            "role": normalize_job_title(str(item.get("title") or "")),
             "location": str(item.get("location") or "").strip(),
         }
         return {key: value for key, value in hints.items() if value}
@@ -375,17 +379,27 @@ def _mark_template_ready(state_store: WorkflowStateStore, result: dict[str, Any]
     state_store.save()
 
 
-def _delivery_plan(record_id: int | None = None, job_description_path: Path | None = None) -> dict[str, Any]:
+def _delivery_plan(
+    record_id: int | None = None,
+    job_description_path: Path | None = None,
+    application_id: str | None = None,
+) -> dict[str, Any]:
     job_arg = f" --job-description {_relative(job_description_path)}" if job_description_path else ""
+    application_arg = f" --application-id {application_id}" if application_id else ""
+    fit_map_arg = (
+        f" --fit-map .career-state/applications_v2/{application_id}/fit_map.json"
+        if application_id
+        else ""
+    )
     notion_dry_run = (
-        f"npm run notion:update-record-current -- {record_id}{job_arg} --dry-run"
+        f"npm run notion:update-record-current -- {record_id}{application_arg}{fit_map_arg}{job_arg} --dry-run"
         if record_id
-        else f"npm run notion:create-current --{job_arg} --dry-run"
+        else f"npm run notion:create-current --{application_arg}{fit_map_arg}{job_arg} --dry-run"
     )
     notion_write = (
-        f"npm run notion:update-record-current -- {record_id}{job_arg}"
+        f"npm run notion:update-record-current -- {record_id}{application_arg}{fit_map_arg}{job_arg}"
         if record_id
-        else f"npm run notion:create-current --{job_arg}"
+        else f"npm run notion:create-current --{application_arg}{fit_map_arg}{job_arg}"
     )
     return {
         "after_fit_map_draft_filled": [
@@ -493,7 +507,11 @@ def _status_payload(
         ),
         "fit_map_status": fit_status,
         "guard": guard,
-        "delivery_plan": _delivery_plan(record_id=record_id, job_description_path=job_description_path),
+        "delivery_plan": _delivery_plan(
+            record_id=record_id,
+            job_description_path=job_description_path,
+            application_id=str(extra.get("application_id") or "") if extra else None,
+        ),
     }
     if extra:
         payload["extract"] = {key: value for key, value in extra.items() if not str(key).startswith("_")}
@@ -748,7 +766,8 @@ def from_linkedin_job(
         command.extend(["--fallback-location", str(hints["location"])])
     stdout, result = _run_command(command)
     path = _canonical_saved_path(stdout, result.get("output_path"))
-    if _is_generic_linkedin_metadata(result.get("company"), result.get("role")):
+    role = normalize_job_title(str(result.get("role") or ""))
+    if _is_generic_linkedin_metadata(result.get("company"), role):
         raise ValidationFailure(
             "LinkedIn extraction produced generic or implausible metadata "
             f"(company={result.get('company')!r}, role={result.get('role')!r}). "
@@ -760,7 +779,7 @@ def from_linkedin_job(
             source_type="linkedin_job",
             source_id=url,
             company=str(result.get("company") or ""),
-            role=str(result.get("role") or ""),
+            role=role,
             text=source_text,
             source_url=url,
             source_metadata=result,
@@ -778,8 +797,8 @@ def from_linkedin_job(
         source_id=url,
         job_description_path=app_paths.job_description,
         company=result.get("company"),
-        role=result.get("role"),
-        extra={**result, "fingerprint": application.fingerprint},
+        role=role,
+        extra={**result, "role": role, "fingerprint": application.fingerprint},
     )
 
 
@@ -809,6 +828,7 @@ def from_linkedin_post(
         ]
     )
     path = _canonical_saved_path(stdout, result.get("job_output_path"))
+    role = normalize_job_title(role)
     source_text = path.read_text(encoding="utf-8", errors="replace")
     application = start_intake(
         JobSource(
@@ -885,19 +905,20 @@ def from_url(
             "Retry `npm run intake:url -- --url \"<url>\"` or paste the raw job text."
         )
     path = ROOT / str(output_path)
-    if _is_generic_url_metadata(result.get("company"), result.get("role")):
+    role = normalize_job_title(str(result.get("role") or ""))
+    if _is_generic_url_metadata(result.get("company"), role):
         raise ValidationFailure(
             "Generic URL extraction produced weak metadata "
             f"(company={result.get('company')!r}, role={result.get('role')!r}). "
             "Retry with --company/--role or paste the raw job text."
         )
-    source_text = path.read_text(encoding="utf-8", errors="replace")
+    source_text = html_to_job_text(path.read_text(encoding="utf-8", errors="replace"))
     application = start_intake(
         JobSource(
             source_type="external_url",
             source_id=url,
             company=str(result.get("company") or ""),
-            role=str(result.get("role") or ""),
+            role=role,
             text=source_text,
             source_url=url,
             source_metadata=result,
@@ -915,8 +936,8 @@ def from_url(
         source_id=url,
         job_description_path=app_paths.job_description,
         company=result.get("company"),
-        role=result.get("role"),
-        extra={**result, "fingerprint": application.fingerprint},
+        role=role,
+        extra={**result, "role": role, "fingerprint": application.fingerprint},
     )
 
 
@@ -947,6 +968,22 @@ def resume(
     )
     payload = state_store.load()
     active = payload.get("active_intake")
+    active_path = (
+        ROOT / str(active.get("job_description_path"))
+        if isinstance(active, dict) and active.get("job_description_path")
+        else None
+    )
+    if active_path is None or not active_path.exists():
+        try:
+            application_context_service.materialize_application_from_database(
+                application_id, database=runtime_database
+            )
+            payload = state_store.load()
+            active = payload.get("active_intake")
+        except (ApplicationNotFoundError, OSError, ValueError):
+            # Preserve the existing explicit resume response when SQLite does
+            # not contain enough canonical intake data to rehydrate this bot.
+            pass
     if not isinstance(active, dict) or not active.get("job_description_path"):
         return {
             "status": "no_active_intake",
@@ -979,12 +1016,16 @@ def resume(
         _fit_map_path(state_store),
         path,
         registry_path=registry_path,
+        application_id=application_id,
+        database=runtime_database,
     )
     guidance = fit_map_service.resume_guidance(
         _draft_path(state_store),
         _fit_map_path(state_store),
         path,
         registry_path=registry_path,
+        application_id=application_id,
+        database=runtime_database,
     )
     return {
         "status": "active_intake_ready",
@@ -997,6 +1038,7 @@ def resume(
             if active.get("source_type") == "notion_record" and str(active.get("source_id", "")).isdigit()
             else None,
             job_description_path=path,
+            application_id=application_id,
         ),
     }
 
