@@ -11,6 +11,7 @@ from typing import Any
 import yaml
 
 from career.paths import ROOT
+from career.services.persistence.path_portability import KNOWN_PROJECT_ROOTS
 
 
 @dataclass(frozen=True)
@@ -119,20 +120,26 @@ def _check_runtime_source(payloads: list[dict[str, Any]]) -> tuple[bool, dict[st
         if not isinstance(services, dict):
             failures.append("invalid_compose")
             continue
-        for bot_id in ("vagas_bot_01", "vagas_bot_02"):
-            service = services.get(bot_id) or {}
-            volumes = {str(item) for item in service.get("volumes", [])}
-            if "/opt/agent-projects/candidaturas:/workspace/candidaturas:ro" not in volumes:
-                failures.append(f"{bot_id}:canonical_root_mount")
-            if any("/opt/agent-projects/candidaturas/app" in item for item in volumes):
-                failures.append(f"{bot_id}:app_mount")
-            if "/opt/agent-projects/candidaturas/control-plane:/workspace/candidaturas/.career-control:rw" not in volumes:
-                failures.append(f"{bot_id}:control_plane_mount")
-            if service.get("working_dir") != "/workspace/candidaturas":
-                failures.append(f"{bot_id}:working_dir")
-            services_checked += 1
+        if set(services) != {"vagas_bot_01"}:
+            failures.append("services:single_bot01_only")
+        service = services.get("vagas_bot_01") or {}
+        volumes = {str(item) for item in service.get("volumes", [])}
+        if "/opt/agent-projects/candidaturas:/workspace/candidaturas:rw" not in volumes:
+            failures.append("vagas_bot_01:direct_writable_root_mount")
+        if "/opt/agent-projects/candidaturas:/workspace/candidaturas:ro" in volumes:
+            failures.append("vagas_bot_01:read_only_root_mount")
+        if any("/workspaces/vagas_bot_" in item for item in volumes):
+            failures.append("vagas_bot_01:workspace_overlay")
+        if any(".career-control:" in item or ".career-state:" in item for item in volumes):
+            failures.append("vagas_bot_01:scoped_overlay")
+        if service.get("working_dir") != "/workspace/candidaturas":
+            failures.append("vagas_bot_01:working_dir")
+        environment = service.get("environment") or {}
+        if "HERMES_ACCEPT_HOOKS" in environment:
+            failures.append("vagas_bot_01:harness_auto_accept")
+        services_checked += 1
     evidence = {"compose_files": len(payloads), "services_checked": services_checked, "failures": failures}
-    return not failures, evidence, "canonical root and isolated overlays are declared" if not failures else "Compose contains a non-canonical runtime mount"
+    return not failures, evidence, "single bot01 direct writable root is declared" if not failures else "Compose contains a non-canonical runtime mount"
 
 
 def _check_database(path: Path) -> dict[str, Any]:
@@ -183,12 +190,48 @@ def _check_artifact_provenance(path: Path) -> dict[str, Any]:
         required = {"application_id", "source_revision_id", "content_hash", "status"}
         missing = sorted(required - columns)
         invalid_count = 0
+        absolute_paths: list[str] = []
         if not missing:
             invalid_count = int(connection.execute("SELECT COUNT(*) FROM artifact_versions WHERE application_id IS NULL OR source_revision_id IS NULL OR content_hash IS NULL OR content_hash = ''").fetchone()[0])
-        passed = not missing and invalid_count == 0
-        return {"passed": passed, "detail": "artifacts are bound to source revisions and content hashes" if passed else "artifact provenance is incomplete", "evidence": {"missing_columns": missing, "invalid_artifacts": invalid_count}}
+            for row in connection.execute(
+                "SELECT path, review_report_path FROM artifact_versions WHERE path IS NOT NULL OR review_report_path IS NOT NULL"
+            ).fetchall():
+                absolute_paths.extend(
+                    str(value)
+                    for value in row
+                    if value and _is_known_machine_root_path(str(value))
+                )
+        passed = not missing and invalid_count == 0 and not absolute_paths
+        detail = (
+            "artifacts are bound to source revisions, content hashes and portable paths"
+            if passed
+            else "artifact provenance is incomplete or contains machine-specific paths"
+        )
+        return {
+            "passed": passed,
+            "detail": detail,
+            "evidence": {
+                "missing_columns": missing,
+                "invalid_artifacts": invalid_count,
+                "absolute_paths": absolute_paths,
+            },
+        }
     finally:
         connection.close()
+
+
+def _is_known_machine_root_path(value: str) -> bool:
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        return False
+    resolved = path.resolve(strict=False)
+    for root in (ROOT, *KNOWN_PROJECT_ROOTS):
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def _check_cross_bot_catalog(path: Path) -> dict[str, Any]:
@@ -202,11 +245,17 @@ def _check_cross_bot_catalog(path: Path) -> dict[str, Any]:
 
 
 def _check_process_scope(root: Path) -> tuple[bool, dict[str, Any]]:
-    paths = [root / "hermes" / "vagas_bot_01" / "config.yaml", root / "hermes" / "vagas_bot_02" / "config.yaml"]
+    paths = [root / "hermes" / "vagas_bot_01" / "config.yaml"]
     missing = [str(path) for path in paths if not path.is_file()]
     wrong = [str(path) for path in paths if path.is_file() and "cwd: /workspace/candidaturas" not in path.read_text(encoding="utf-8")]
-    evidence = {"profiles": [str(path) for path in paths], "missing": missing, "wrong_workspace": wrong}
-    return not missing and not wrong, evidence
+    harness_markers = [
+        str(path)
+        for path in paths
+        if path.is_file()
+        and any(marker in path.read_text(encoding="utf-8") for marker in ("hermes_harness_context_hook", "career-harness-output"))
+    ]
+    evidence = {"profiles": [str(path) for path in paths], "missing": missing, "wrong_workspace": wrong, "harness_markers": harness_markers}
+    return not missing and not wrong and not harness_markers, evidence
 
 
 def _check_json_canonical_write(root: Path) -> tuple[bool, dict[str, Any]]:

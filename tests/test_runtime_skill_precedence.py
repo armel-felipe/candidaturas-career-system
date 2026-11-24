@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 
@@ -13,7 +14,9 @@ def test_both_profiles_declare_the_same_three_tier_skill_precedence():
         ROOT / "hermes" / "runtime" / profile / "config.yaml"
         for profile in ("vagas_bot_01", "vagas_bot_02")
     ]
-    for config_path in configs:
+    existing = [path for path in configs if path.is_file()]
+    assert existing, "at least one Hermes profile config must exist"
+    for config_path in existing:
         text = config_path.read_text(
             encoding="utf-8"
         )
@@ -24,14 +27,21 @@ def test_both_profiles_declare_the_same_three_tier_skill_precedence():
         assert [line.strip(" -") for line in actual] == expected
 
 
-def test_runtime_roots_keep_the_same_turn_and_context_limits():
-    for profile in ("vagas_bot_01", "vagas_bot_02"):
-        text = (ROOT / "hermes" / "runtime" / profile / "config.yaml").read_text(
-            encoding="utf-8"
-        )
-        assert "  max_turns: 150" in text
-        assert "context_file_max_chars: 80000" in text
-        assert "tirith_enabled: false" in text
+def test_runtime_roots_keep_the_shared_turn_and_context_limits():
+    """Direct-mode roots may use their own turn budget, never below the floor."""
+    configs = [
+        ROOT / "hermes" / "runtime" / profile / "config.yaml"
+        for profile in ("vagas_bot_01", "vagas_bot_02")
+    ]
+    existing = [path for path in configs if path.is_file()]
+    assert existing, "at least one runtime root config must exist"
+    for config_path in existing:
+        text = config_path.read_text(encoding="utf-8")
+        match = re.search(r"^  max_turns:\s*(\d+)\s*$", text, re.MULTILINE)
+        assert match is not None, config_path
+        assert int(match.group(1)) >= 32, config_path
+        assert "context_file_max_chars: 80000" in text, config_path
+        assert "tirith_enabled: false" in text, config_path
 
 
 def test_confirmed_project_skill_duplicates_are_absent_from_profiles():

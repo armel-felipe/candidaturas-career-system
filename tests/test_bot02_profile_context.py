@@ -11,30 +11,33 @@ def _profile_value(config: str, pattern: str) -> str:
     return match.group(1)
 
 
-def test_both_profiles_share_canonical_skill_context_and_runtime_limits() -> None:
-    configs = [
-        (ROOT / "hermes/vagas_bot_01/config.yaml").read_text(encoding="utf-8"),
-        (ROOT / "hermes/vagas_bot_02/config.yaml").read_text(encoding="utf-8"),
-    ]
+def _existing_profiles() -> list[tuple[str, str]]:
+    profiles: list[tuple[str, str]] = []
+    for base in ("hermes", "hermes/runtime"):
+        for profile in ("vagas_bot_01", "vagas_bot_02"):
+            path = ROOT / base / profile / "config.yaml"
+            if path.is_file():
+                profiles.append((f"{base}/{profile}", path.read_text(encoding="utf-8")))
+    return profiles
 
-    assert all(
-        _profile_value(config, r"^  max_turns:\s*(\d+)\s*$") == "150"
-        for config in configs
-    )
-    context_caps = [
-        int(_profile_value(config, r"^context_file_max_chars:\s*(\d+)\s*$"))
-        for config in configs
-    ]
-    assert context_caps == [80000, 80000]
-    assert all(cap >= (ROOT / "AGENTS.md").stat().st_size for cap in context_caps)
-    assert all(
-        "/workspace/candidaturas/.agents/skills" in config
-        for config in configs
-    )
-    assert all(
-        _profile_value(config, r"^\s+tirith_enabled:\s*(\w+)\s*$") == "false"
-        for config in configs
-    )
+
+def test_active_profiles_share_canonical_skill_context_and_runtime_invariants() -> None:
+    """Profiles may tune `max_turns`, but the shared contract must hold.
+
+    `hermes/vagas_bot_01` (profile) and `hermes/runtime/vagas_bot_01` (runtime
+    root) carry different turn budgets by design after the direct-mode
+    migration, so the test asserts the floor and the shared invariants instead
+    of pinning a single number to every file.
+    """
+    profiles = _existing_profiles()
+    assert profiles, "at least one Hermes profile config must exist"
+
+    for name, config in profiles:
+        assert int(_profile_value(config, r"^  max_turns:\s*(\d+)\s*$")) >= 32, name
+        cap = int(_profile_value(config, r"^context_file_max_chars:\s*(\d+)\s*$"))
+        assert cap >= (ROOT / "AGENTS.md").stat().st_size, name
+        assert "/workspace/candidaturas/.agents/skills" in config, name
+        assert _profile_value(config, r"^\s+tirith_enabled:\s*(\w+)\s*$") == "false", name
 
     canonical_skill = ROOT / ".agents/skills/processe-a-vaga/SKILL.md"
     assert canonical_skill.stat().st_size < 100_000

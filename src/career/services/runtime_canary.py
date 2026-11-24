@@ -9,6 +9,7 @@ real rollout target.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -61,7 +62,8 @@ def run_canary(
     bot_id = str(bot_id or "").strip()
     mode = str(mode or "").strip().lower()
     run_id = f"canary_{uuid4().hex}"
-    db_path = Path(database_path or root / "control-plane" / "career.db").resolve()
+    configured_database = os.environ.get("CAREER_CONTROL_DB_PATH", "").strip()
+    db_path = Path(database_path or configured_database or root / "control-plane" / "career.db").resolve()
     blockers: list[str] = []
     warnings: list[str] = []
 

@@ -117,7 +117,13 @@ class RuntimeMountTests(unittest.TestCase):
             command = SubprocessAgentRunner(ROOT).build_command(request)
         self.assertEqual(command[1:3], ["--profile", "vagas_bot_02"])
 
-    def test_image_contains_mountpoints_under_read_only_canonical_root(self) -> None:
+    def test_image_does_not_bake_career_mountpoints(self) -> None:
+        """Mountpoints come from compose in direct mode, never from the image.
+
+        The single direct profile mounts the canonical workspace read-write via
+        compose; `runtime_verifier._check_runtime_source` explicitly rejects the
+        old `.career-control`/`.career-state` overlays.
+        """
         dockerfile = (ROOT / "hermes-src" / "Dockerfile").read_text(encoding="utf-8")
         for mountpoint in (
             "/workspace/candidaturas/.career-control",
@@ -125,11 +131,41 @@ class RuntimeMountTests(unittest.TestCase):
             "/workspace/candidaturas/inbox",
             "/workspace/candidaturas/outputs",
         ):
-            self.assertIn(mountpoint, dockerfile)
+            self.assertNotIn(mountpoint, dockerfile)
+
+    def test_container_image_preinstalls_project_test_dependencies(self) -> None:
+        dockerfile = (ROOT / "hermes-src" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn(
+            "--extra dev",
+            dockerfile,
+            "the bot image must include the locked pytest dependency so the "
+            "mounted project test suite can run inside both containers",
+        )
 
     def test_container_python_launcher_prefers_hermes_virtualenv(self) -> None:
         launcher = (ROOT / "scripts" / "python.sh").read_text(encoding="utf-8")
         self.assertIn('/opt/hermes/.venv/bin/python', launcher)
+
+    def test_container_test_runner_isolates_production_environment(self) -> None:
+        runner = (ROOT / "scripts" / "test.sh").read_text(encoding="utf-8")
+        for variable in (
+            "CAREER_CONTROL_DB_PATH",
+            "CAREER_AUTHORITY_LEDGER_PATH",
+            "CAREER_CONTROL_DB_ID",
+            "CAREER_RUNTIME_PERSISTENCE_MODE",
+            "CAREER_HERMES_PROFILE_NAME",
+        ):
+            self.assertIn(
+                variable,
+                runner,
+                f"container test runner must isolate {variable} from production",
+            )
+        for marker in ("test -w", "mktemp", "tar", "test_root"):
+            self.assertIn(
+                marker,
+                runner,
+                "container test runner must execute from writable isolated state",
+            )
 
     def test_container_python_launcher_checks_hermes_before_host_venv(self) -> None:
         launcher = (ROOT / "scripts" / "python.sh").read_text(encoding="utf-8")
@@ -141,41 +177,44 @@ class RuntimeMountTests(unittest.TestCase):
             "a mounted host .venv must not shadow the container dependency environment",
         )
 
-    def test_bots_mount_canonical_root_and_isolated_writable_overlays(self) -> None:
+    def test_only_bot01_mounts_canonical_root_directly_as_writable(self) -> None:
         for compose_path in COMPOSE_FILES:
             payload = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-            for bot_id in ("vagas_bot_01", "vagas_bot_02"):
-                service = payload["services"][bot_id]
-                volumes = [str(item) for item in service.get("volumes", [])]
-                self.assertIn(
-                    "/opt/agent-projects/candidaturas:/workspace/candidaturas:ro",
-                    volumes,
-                    compose_path,
-                )
-                self.assertNotIn(
-                    "/opt/agent-projects/candidaturas/app:/workspace/candidaturas:rw",
-                    volumes,
-                )
-                self.assertFalse(any("/app/src:" in item or "/app/scripts:" in item for item in volumes))
-                self.assertIn(
-                    "/opt/agent-projects/candidaturas/control-plane:/workspace/candidaturas/.career-control:rw",
-                    volumes,
-                )
-                self.assertIn(
-                    f"/opt/agent-projects/candidaturas/workspaces/{bot_id}/state:/workspace/candidaturas/.career-state:rw",
-                    volumes,
-                )
-                self.assertIn(
-                    f"/opt/agent-projects/candidaturas/workspaces/{bot_id}/outputs:/workspace/candidaturas/outputs:rw",
-                    volumes,
-                )
-                self.assertEqual(service["working_dir"], "/workspace/candidaturas")
-                environment = service["environment"]
-                self.assertEqual(
-                    environment["CAREER_CONTROL_DB_PATH"],
-                    "/workspace/candidaturas/.career-control/career.db",
-                )
-                self.assertTrue(environment["CAREER_CONTROL_DB_ID"])
+            self.assertEqual(set(payload["services"]), {"vagas_bot_01"}, compose_path)
+            service = payload["services"]["vagas_bot_01"]
+            volumes = [str(item) for item in service.get("volumes", [])]
+            self.assertIn(
+                "/opt/agent-projects/candidaturas:/workspace/candidaturas:rw",
+                volumes,
+                compose_path,
+            )
+            self.assertNotIn(
+                "/opt/agent-projects/candidaturas:/workspace/candidaturas:ro",
+                volumes,
+            )
+            self.assertFalse(any("/workspaces/vagas_bot_" in item for item in volumes))
+            self.assertFalse(any(".career-control:" in item for item in volumes))
+            self.assertFalse(any(".career-state:" in item for item in volumes))
+            self.assertEqual(service["working_dir"], "/workspace/candidaturas")
+            environment = service["environment"]
+            for key in (
+                "CAREER_CONTROL_DB_PATH",
+                "CAREER_AUTHORITY_LEDGER_PATH",
+                "CAREER_CONTROL_DB_ID",
+                "CAREER_RUNTIME_PERSISTENCE_MODE",
+                "HERMES_ACCEPT_HOOKS",
+            ):
+                self.assertNotIn(key, environment)
+
+    def test_bot01_profile_has_no_harness_interception(self) -> None:
+        config = yaml.safe_load(
+            (ROOT / "hermes" / "vagas_bot_01" / "config.yaml").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("hooks", config)
+        self.assertNotIn("plugins", config)
+        profile_text = (ROOT / "hermes" / "vagas_bot_01" / "config.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("hermes_harness_context_hook", profile_text)
+        self.assertNotIn("career-harness-output", profile_text)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from career.services.database import Database
 from career.services.persistence.analysis_repository import AnalysisRepository
@@ -228,6 +230,22 @@ class RuntimeCanaryTests(unittest.TestCase):
         self.assertEqual(report.gates["stage"], "core_package_sealed")
         self.assertEqual(report.bot_id, "vagas_bot_02")
         self.assertTrue(report.rollback_checkpoint["verified"])
+
+    def test_canary_uses_runtime_database_environment_when_database_is_omitted(self) -> None:
+        application, revision_id = self._application("env-database-canary")
+        cv = self._cv(application, revision_id)
+        self._seal_external_receipts(application.application_id, cv.artifact_id)
+
+        with patch.dict(os.environ, {"CAREER_CONTROL_DB_PATH": str(self.db_path)}, clear=False):
+            report = run_canary(
+                application.application_id,
+                "vagas_bot_01",
+                mode="offline",
+                root=Path(__file__).resolve().parents[1],
+            )
+
+        self.assertEqual(report.status, "passed")
+        self.assertEqual(report.database_checks["database_path"], str(self.db_path.resolve()))
 
 
 if __name__ == "__main__":
