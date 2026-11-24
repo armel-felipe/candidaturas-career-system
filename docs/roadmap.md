@@ -925,7 +925,15 @@ verde.
   antigos. Evidência: suíte completa `1102 passed, 2 warnings`, `validate:structure`
   aprovado, `runtime:verify -- --strict` com `blockers=[]` e `git status` limpo
   em 2026-11-24; commits `30e45574`, `8d359b94`, `6d9c6213`, `cf23c7ac`,
-  `56123770`, `e5245e05`, `4e70c07e`, `9b5e3bb1` e este registro.
+  `56123770`, `e5245e05`, `4e70c07e`, `9b5e3bb1` e este registro. O ciclo
+  terminou com merge fast-forward em `main` (`7704613c`..`852063aa`), remoção
+  dos 17 worktrees locais e exclusão de 8 branches já mergeadas; 11 branches não
+  mergeadas foram preservadas por conterem commits exclusivos. Como `app/`
+  deixou de existir, `runtime_verifier` passou a validar qualquer compose
+  canônico encontrado (`compose.yaml`, `deploy/hermes/compose.yaml`) em vez de
+  exigir o compose de referência dentro de `app/`, e
+  `tests/test_no_duplicate_runtime.py` foi reescrito para proibir que o espelho
+  volte a rastrear skills ou runtime paralelo.
 
 ## Modelo para novos itens
 
