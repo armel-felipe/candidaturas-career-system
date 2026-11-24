@@ -904,6 +904,29 @@ verde.
   O canário real do bot01 criou o run celular e validou `normalize_job` sem o
   mismatch; os dois perfis reportam a mesma identidade autoritativa.
 
+- 2026-11-24 — Ciclo de saneamento do workspace aprovado pelo usuário em quatro
+  frentes. (1) Backups não rastreados de 6,1G (`hermes-src.backup-2026-09-10`,
+  `hermes-src.backup-2026-09-10clear`, `hermes-src-0.18.2`,
+  `hermes-runtime.backup-2026-09-10`) deletados: a versão anterior continua
+  recuperável no histórico git e os snapshots só mascaravam o drift.
+  (2) Cópia defasada `app/` (749 arquivos) e geradores de vaga única
+  (`scripts/generated/`, `scripts/docx/generate_cv_*.js`,
+  `generate_experience_blocks.js`, `cv_dadri_shop.js`) retirados do índice e
+  ignorados; `scripts/write_draft_277.py` órfão removido. (3) Snapshot
+  vendorizado Hermes 0.20.5 commitado como estado real do build
+  (`compose.yaml` já apontava para `candidaturas/hermes-agent:0.20.5`).
+  (4) Reconciliação com o runtime real: `--extra dev` reinjetado no Dockerfile
+  vendorizado para manter pytest no container; os testes de perfil deixaram de
+  fixar `max_turns: 150` em todo arquivo e passaram a validar invariantes (piso
+  32, `context_file_max_chars >=` tamanho do `AGENTS.md`, skills canônicas,
+  `tirith_enabled: false`); `test_image_contains_mountpoints_...` virou
+  `test_image_does_not_bake_career_mountpoints`, porque o mount direto agora vem
+  do compose e `runtime_verifier._check_runtime_source` rejeita os overlays
+  antigos. Evidência: suíte completa `1102 passed, 2 warnings`, `validate:structure`
+  aprovado, `runtime:verify -- --strict` com `blockers=[]` e `git status` limpo
+  em 2026-11-24; commits `30e45574`, `8d359b94`, `6d9c6213`, `cf23c7ac`,
+  `56123770`, `e5245e05`, `4e70c07e`, `9b5e3bb1` e este registro.
+
 ## Modelo para novos itens
 
 ```text
