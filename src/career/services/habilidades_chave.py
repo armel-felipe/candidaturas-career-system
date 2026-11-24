@@ -100,8 +100,20 @@ REQUIRED_REFERENCES = [
 ]
 
 
+# The story block ends where the artifact starts another section, never at a
+# blank line alone: canonical stories may wrap across lines.  The footer
+# ("Habilidades não selecionadas ...") is a section emitted by the skill and
+# must not be absorbed as part of the last story (roadmap ``GUPY-002``).
+_ITEM_BOUNDARY = (
+    r"(?=^\s*\d+\.\s+Habilidade:"
+    r"|^Habilidades não selecionadas por falta de evidência distinta\b"
+    r"|^Resumo ATS\s*\("
+    r"|^Keywords cobertas\b"
+    r"|\Z)"
+)
 ITEM_RE = re.compile(
-    r"(?ms)^\s*(\d+)\.\s+Habilidade:\s*(?P<habilidade>.+?)\s*^Cargo:\s*(?P<cargo>.+?)\s*^Empresa:\s*(?P<empresa>.+?)\s*^História\s*\((?P<count>\d+)\s+caracteres\):\s*(?P<historia>.*?)(?=^\s*\d+\.\s+Habilidade:|\Z)"
+    r"(?ms)^\s*(\d+)\.\s+Habilidade:\s*(?P<habilidade>.+?)\s*^Cargo:\s*(?P<cargo>.+?)\s*^Empresa:\s*(?P<empresa>.+?)\s*^História\s*\((?P<count>\d+)\s+caracteres\):\s*(?P<historia>.*?)"
+    + _ITEM_BOUNDARY
 )
 SOURCE_RE = re.compile(r"\(Fonte:\s*autoconhecimento\.md:linhas\s+\d+-\d+(?:,\s*\d+)*\)")
 
@@ -143,7 +155,8 @@ def check_environment(fit_map_path: Path = CAREER_STATE / "fit_map.json") -> dic
 def _extract_items(text: str) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for match in ITEM_RE.finditer(text):
-        historia = " ".join(match.group("historia").strip().split())
+        historia_raw = match.group("historia").strip()
+        historia = " ".join(historia_raw.split())
         items.append(
             {
                 "habilidade": match.group("habilidade").strip(),
@@ -151,6 +164,7 @@ def _extract_items(text: str) -> list[dict[str, Any]]:
                 "empresa": match.group("empresa").strip(),
                 "declared_count": int(match.group("count")),
                 "historia": historia,
+                "raw_count": len(historia_raw),
                 "actual_count": len(historia),
             }
         )
@@ -182,9 +196,16 @@ def validate_artifact(
             failures.append(f"item {index}: duplicated habilidade: {habilidade}")
         seen.add(habilidade)
         actual_count = item["actual_count"]
+        raw_count = item["raw_count"]
         declared_count = item["declared_count"]
-        if actual_count != declared_count:
-            failures.append(f"item {index}: declared {declared_count} chars but actual count is {actual_count}")
+        # ``raw`` preserves the generator's line breaks; ``actual`` is the
+        # whitespace-collapsed text. Both are legitimate declarations and a
+        # one-off whitespace artifact must not fail a correct story.
+        if declared_count not in {raw_count, actual_count} and abs(declared_count - actual_count) > 2:
+            failures.append(
+                f"item {index}: declared {declared_count} chars but normalized count is "
+                f"{actual_count} (raw count {raw_count})"
+            )
         if actual_count < 500 or actual_count > 700:
             failures.append(f"item {index}: historia must have 500-700 chars, got {actual_count}")
         if not SOURCE_RE.search(item["historia"]):

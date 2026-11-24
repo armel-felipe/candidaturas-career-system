@@ -207,6 +207,8 @@ Cada história deve ter entre `500` e `700` caracteres.
 
 **Regra obrigatória: nenhuma história pode ser entregue abaixo de 500 caracteres.** Se a evidência disponível não permitir construir 500 caracteres com os 4 elementos abaixo, declarar como gap.
 
+**Contagem publicada:** conte a história como um único parágrafo, colapsando espaços e quebras de linha antes de medir, e publique esse número em `História (N caracteres)`. O validador aceita a contagem crua ou a normalizada; divergência acima de 2 caracteres reprova o item com `declared N chars but normalized count is M (raw count K)`.
+
 A história segue o Template de Story-Building (`references/story-building-template.md`) com 4 elementos obrigatórios:
 
 1. **Contexto** — Onde Felipe estava, cargo, período, escopo da operação
@@ -253,6 +255,8 @@ Cargo: [cargo]
 Empresa: [empresa]
 História ([N] caracteres): [texto entre 500 e 700 caracteres]
 ```
+
+O rodapé `Habilidades não selecionadas por falta de evidência distinta:`, o bloco `Resumo ATS (...)` e a linha `Keywords cobertas no resumo:` são seções do arquivo, nunca continuação da última história. O validador encerra o bloco da história no início de qualquer uma dessas seções, mesmo sem linha em branco.
 
 Quando houver gaps:
 
