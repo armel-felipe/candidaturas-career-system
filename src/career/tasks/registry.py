@@ -194,7 +194,11 @@ def _save_job_description(context: TaskContext) -> Any:
 
 
 def _fit_map_template(context: TaskContext) -> Any:
-    return fit_map_service.write_template(Path(context.arguments.get("output", CAREER_STATE / "fit_map.draft.json")))
+    return fit_map_service.write_template(
+        Path(context.arguments.get("output", CAREER_STATE / "fit_map.draft.json")),
+        company=str(context.arguments.get("company") or ""),
+        role=str(context.arguments.get("role") or ""),
+    )
 
 
 def _fit_map_validate_draft(context: TaskContext) -> Any:

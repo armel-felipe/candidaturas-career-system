@@ -937,7 +937,13 @@ def _write_package(application: dict[str, Any], *, reset: bool = False) -> tuple
         },
     )
     if not paths["fit_map_draft"].exists():
-        write_json(paths["fit_map_draft"], fit_map_service.legacy_build_fit_map.draft_template())
+        write_json(
+            paths["fit_map_draft"],
+            fit_map_service.scoped_draft_template(
+                company=str(application.get("company") or ""),
+                role=str(application.get("role") or application.get("title") or ""),
+            ),
+        )
     return app_dir, paths
 
 
@@ -1334,7 +1340,10 @@ def _analysis_request(application: dict[str, Any], paths: dict[str, Path]) -> di
             "Não gere CV, não atualize Notion e não rode validações locais.",
             "Antes de encerrar, confira que o arquivo foi gravado.",
         ],
-        "draft_template": fit_map_service.legacy_build_fit_map.draft_template(),
+        "draft_template": fit_map_service.scoped_draft_template(
+            company=str(application.get("company") or ""),
+            role=str(application.get("role") or application.get("title") or ""),
+        ),
     }
 
 

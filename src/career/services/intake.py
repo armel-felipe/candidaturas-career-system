@@ -517,7 +517,12 @@ def _status_payload(
 
 
 def _prepare_template(state_store: WorkflowStateStore) -> None:
-    run_task("fit_map.template", {"output": str(_draft_path(state_store))}, state_store=state_store)
+    company, role = fit_map_service.template_identity_from_payload(state_store.load())
+    run_task(
+        "fit_map.template",
+        {"output": str(_draft_path(state_store)), "company": company, "role": role},
+        state_store=state_store,
+    )
 
 
 def _run_ready_pipeline(

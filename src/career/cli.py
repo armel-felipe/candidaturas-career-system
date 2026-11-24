@@ -947,7 +947,12 @@ def main(argv: list[str] | None = None) -> int:
         state_store = _state_store_for_application(args.application_id, require_scope=True)
         if args.action == "template":
             output = str(app_paths.fit_map_draft)
-            result = run_task("fit_map.template", {"output": output}, state_store=state_store)
+            company, role = fit_map_service.template_identity_from_payload(state_store.load())
+            result = run_task(
+                "fit_map.template",
+                {"output": output, "company": company, "role": role},
+                state_store=state_store,
+            )
             print(result)
             return 0
         if args.action == "validate-draft":

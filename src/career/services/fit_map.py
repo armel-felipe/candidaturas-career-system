@@ -40,8 +40,36 @@ SUSPICIOUS_TEXT_MARKERS = (
 MOJIBAKE_MARKERS = ("Ã", "Â", "�", "â€", "√")
 
 
-def write_template(output_path: Path) -> Path:
-    write_json(output_path, legacy_build_fit_map.draft_template())
+TEMPLATE_CARGO_PLACEHOLDER = "[copiar o título exato do anúncio, sem reformatar]"
+TEMPLATE_COMPANY_PLACEHOLDER = "[copiar a empresa exatamente como publicada]"
+
+
+def template_identity_from_payload(payload: dict | None) -> tuple[str, str]:
+    """Extract the canonical job identity already persisted for a candidate."""
+    active_job = payload.get("active_job") if isinstance(payload, dict) else None
+    if not isinstance(active_job, dict):
+        return "", ""
+    return str(active_job.get("company") or "").strip(), str(active_job.get("role") or "").strip()
+
+
+def scoped_draft_template(company: str = "", role: str = "") -> dict:
+    """Draft template seeded with the canonical job identity.
+
+    ``scripts/build_fit_map.py`` keeps generic placeholders.  The intake
+    already knows the literal title published by the job board, and seeding it
+    here avoids the title-case drift that triggers
+    ``role_not_literal_in_job_description`` (roadmap ``FITMAP-005``).
+    """
+    template = legacy_build_fit_map.draft_template()
+    literal_role = str(role or "").strip()
+    literal_company = str(company or "").strip()
+    template["cargo"] = literal_role or TEMPLATE_CARGO_PLACEHOLDER
+    template["empresa"] = literal_company or TEMPLATE_COMPANY_PLACEHOLDER
+    return template
+
+
+def write_template(output_path: Path, *, company: str = "", role: str = "") -> Path:
+    write_json(output_path, scoped_draft_template(company=company, role=role))
     return output_path
 
 
