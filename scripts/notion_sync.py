@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 from collections import Counter
+import mimetypes
 import os
 import re
+import secrets
 import time
 import sys
 import unicodedata
@@ -22,6 +25,32 @@ DEFAULT_SWEEP_DIR = Path("inbox/notion/applications_sweep")
 DEFAULT_SWEEP_SUMMARY = Path("inbox/notion/applications_sweep_summary.json")
 DEFAULT_SWEEP_CACHE = Path("inbox/notion/applications_cache.json")
 DEFAULT_GOVERNANCE_BACKFILL_REPORT = Path("outputs/_tmp/notion_governance_backfill_report.json")
+DEFAULT_NOTION_FILE_RECEIPT_PATH = Path(".career-state/notion_file_upload_receipts.json")
+DEFAULT_NOTION_ARCHIVE_RECEIPT_PATH = Path(".career-state/notion_archive_receipts.json")
+NOTION_FILE_UPLOAD_MAX_BYTES = 20 * 1024 * 1024
+NOTION_SUPPORTED_UPLOAD_TYPES = frozenset(
+    {
+        "application/pdf",
+        "text/plain",
+        "application/json",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+        "application/vnd.ms-excel",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/ogg",
+        "audio/wav",
+        "video/mp4",
+    }
+)
 MOJIBAKE_MARKERS = ("Ã", "Â", "â€“", "â€”", "â€™", "â€œ", "â€", "ï¿½")
 AUTOMATION_STATUS_CEILING = "Aplicação andamento"
 AUTOMATION_STATUS_DOWNGRADES = {
@@ -269,6 +298,48 @@ def request(method: str, url: str, token: str, payload=None, notion_version: str
             time.sleep(min(2 * attempt, 5))
 
 
+def _multipart_file_body(file_path: Path, content_type: str, boundary: str) -> bytes:
+    filename = file_path.name.replace('"', "_")
+    prefix = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        f"Content-Type: {content_type}\r\n\r\n"
+    ).encode("utf-8")
+    return prefix + file_path.read_bytes() + f"\r\n--{boundary}--\r\n".encode("ascii")
+
+
+def send_file_upload(token: str, file_upload_id: str, file_path: Path, content_type: str) -> dict:
+    """Send a small local file to a pending Notion File Upload object."""
+    boundary = f"codex-{secrets.token_hex(16)}"
+    body = _multipart_file_body(file_path, content_type, boundary)
+    url = notion_url(f"file_uploads/{urllib.parse.quote(file_upload_id, safe='')}/send")
+    for attempt in range(1, 4):
+        req = urllib.request.Request(
+            url,
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Notion-Version": NOTION_TEMPLATE_VERSION,
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Content-Length": str(len(body)),
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise SystemExit(f"Notion file upload error {exc.code}: {detail}") from exc
+        except (TimeoutError, urllib.error.URLError) as exc:
+            if attempt >= 3:
+                raise SystemExit(
+                    f"Notion file upload failed after 3 attempts: {type(exc).__name__}: {exc}"
+                ) from exc
+            time.sleep(min(2 * attempt, 5))
+    raise AssertionError("unreachable")
+
+
 def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -410,6 +481,10 @@ def retrieve_blocks(token: str, block_id: str) -> list[dict]:
 
 
 def append_blocks(token: str, block_id: str, children: list[dict], *, after_block_id = None) -> dict:
+    if len(children) > 100:
+        raise ValueError(
+            f"Notion append payload has {len(children)} children; maximum of 100 children per request"
+        )
     position = (
         {"type": "after_block", "after_block": {"id": after_block_id}}
         if after_block_id
@@ -419,7 +494,7 @@ def append_blocks(token: str, block_id: str, children: list[dict], *, after_bloc
         "PATCH",
         notion_url(f"blocks/{block_id}/children"),
         token,
-        {"children": children[:100], "position": position},
+        {"children": children, "position": position},
         notion_version=NOTION_TEMPLATE_VERSION,
     )
 
@@ -568,6 +643,395 @@ def find_prop(schema: dict, logical_name: str, required_type = None):
     return None, None
 
 
+def find_named_prop(schema: dict, requested_name: str) -> tuple[Optional[str], Optional[dict]]:
+    requested = str(requested_name or "").strip()
+    if not requested:
+        return None, None
+    normalized = normalize_text(requested)
+    for name, prop in (schema.get("properties", {}) or {}).items():
+        if name == requested or prop.get("id") == requested or normalize_text(name) == normalized:
+            return name, prop
+    return None, None
+
+
+def _attachment_metadata(file_path: Path, workspace_root: Optional[Path] = None) -> dict[str, Any]:
+    root = (workspace_root or Path.cwd()).resolve()
+    resolved = file_path.expanduser().resolve()
+    try:
+        relative = resolved.relative_to(root)
+    except ValueError as exc:
+        raise SystemExit(f"Attachment must be inside the workspace: {file_path}") from exc
+    if not resolved.is_file():
+        raise SystemExit(f"Attachment file does not exist: {file_path}")
+    content_type = mimetypes.guess_type(resolved.name)[0]
+    if content_type == "text/markdown":
+        content_type = "text/plain"
+    if content_type not in NOTION_SUPPORTED_UPLOAD_TYPES:
+        raise SystemExit(
+            f"Unsupported Notion attachment MIME type for {resolved.name}: {content_type or 'unknown'}"
+        )
+    content_length = resolved.stat().st_size
+    if content_length > NOTION_FILE_UPLOAD_MAX_BYTES:
+        raise SystemExit(
+            f"Attachment is {content_length} bytes; direct Notion upload is limited to "
+            f"{NOTION_FILE_UPLOAD_MAX_BYTES} bytes (20 MiB)."
+        )
+    digest = hashlib.sha256()
+    with resolved.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {
+        "path": resolved,
+        "relative_path": str(relative),
+        "filename": resolved.name,
+        "content_type": content_type,
+        "content_length": content_length,
+        "sha256": digest.hexdigest(),
+    }
+
+
+def _load_file_upload_receipts(receipt_path: Path) -> dict[str, Any]:
+    if not receipt_path.exists():
+        return {"version": 1, "attachments": {}}
+    try:
+        payload = read_json(receipt_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"Invalid Notion file upload receipt: {receipt_path}") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("attachments"), dict):
+        raise SystemExit(f"Invalid Notion file upload receipt shape: {receipt_path}")
+    return payload
+
+
+def _attachment_receipt_path(receipt_path: Path, workspace_root: Optional[Path]) -> Path:
+    root = (workspace_root or Path.cwd()).resolve()
+    resolved = receipt_path.expanduser().resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise SystemExit(f"Receipt must be inside the workspace: {receipt_path}") from exc
+    return resolved
+
+
+def _page_property_value(page: dict, property_name: str, property_id: Optional[str]) -> dict:
+    properties = page.get("properties", {}) or {}
+    if property_name in properties:
+        return properties[property_name]
+    if property_id:
+        for prop in properties.values():
+            if prop.get("id") == property_id:
+                return prop
+    return {}
+
+
+def create_file_upload(token: str, filename: str, content_type: str) -> dict:
+    return request(
+        "POST",
+        notion_url("file_uploads"),
+        token,
+        {"mode": "single_part", "filename": filename, "content_type": content_type},
+        notion_version=NOTION_TEMPLATE_VERSION,
+    )
+
+
+def archive_notion_record(
+    token: str,
+    database_id: str,
+    record_id: int,
+    *,
+    reason: str,
+    dry_run: bool = False,
+    archive_page: bool = False,
+    receipt_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Remove a duplicate/invalid application record from the tracker.
+
+    The command never destroys data.  It sets ``Etapa Funil`` to ``Deletada`` and,
+    when ``--archive-page`` is passed, also moves the page to the Notion archive so
+    it stops appearing in the database.  A receipt is persisted so the removal is
+    auditable.
+    """
+    justification = str(reason or "").strip()
+    if not justification:
+        raise SystemExit(
+            "archive-record requires --reason describing why the record is being removed."
+        )
+    page = resolve_page_by_record_id(token, database_id, record_id)
+    current_status = extract_saved_property(page, "status").strip()
+    already_deleted = normalize_text(current_status) == normalize_text("Deletada")
+    if not already_deleted:
+        ensure_page_status_allows_update(page)
+    data_source_id = discover_data_source_id(token, database_id)
+    schema = retrieve_data_source(token, data_source_id)
+    property_name, property_schema = find_named_prop(schema, "Etapa Funil")
+    if not property_name or not property_schema:
+        raise SystemExit("Notion property not found: Etapa Funil")
+    if property_schema.get("type") != "select":
+        raise SystemExit(
+            f"Notion property '{property_name}' has type "
+            f"'{property_schema.get('type', 'unknown')}', expected 'select'."
+        )
+    resolved_receipt = (
+        Path(receipt_path) if receipt_path else DEFAULT_NOTION_ARCHIVE_RECEIPT_PATH
+    )
+    if dry_run:
+        return {
+            "status": "dry_run",
+            "resolved_page_id": page["id"],
+            "resolved_record_id": record_id,
+            "current_funnel_stage": current_status,
+            "target_funnel_stage": "Deletada",
+            "page_archived": bool(archive_page),
+            "already_deleted": already_deleted,
+            "reason": justification,
+            "receipt_path": str(resolved_receipt),
+        }
+    payload: dict[str, Any] = {
+        "properties": {property_name: property_value(property_schema, "Deletada")}
+    }
+    if archive_page:
+        payload["in_trash"] = True
+    try:
+        updated_page = update_page(token, page["id"], payload)
+    except SystemExit as exc:
+        if archive_page and "in_trash" in payload and "archived" in str(exc):
+            payload.pop("in_trash", None)
+            payload["archived"] = True
+            updated_page = update_page(token, page["id"], payload)
+        else:
+            raise
+    receipt = {
+        "status": "archived" if archive_page else "marked_deleted",
+        "record_id": record_id,
+        "page_id": page["id"],
+        "previous_funnel_stage": current_status,
+        "funnel_stage": "Deletada",
+        "page_archived": bool(archive_page),
+        "reason": justification,
+        "archived_at": datetime.now(timezone.utc).isoformat(),
+        "notion_url": updated_page.get("url"),
+    }
+    resolved_receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipts: dict[str, Any] = {"version": 1, "archives": {}}
+    if resolved_receipt.exists():
+        try:
+            loaded = json.loads(resolved_receipt.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                receipts = loaded
+        except json.JSONDecodeError:
+            receipts = {"version": 1, "archives": {}}
+    receipts.setdefault("archives", {})[f"{page['id']}::{record_id}"] = receipt
+    resolved_receipt.write_text(
+        json.dumps(receipts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return receipt
+
+
+def _receipt_path_is_writable(receipt_path: Path) -> bool:
+    """Return True when the receipt path can be written; never raise."""
+    try:
+        receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    return os.access(receipt_path.parent, os.W_OK)
+
+
+def _store_file_upload_receipt(receipt_path: Path, receipt_key: str, entry: dict) -> bool:
+    """Persist one receipt entry; a write failure never aborts the attach."""
+    try:
+        receipts = _load_file_upload_receipts(receipt_path)
+    except SystemExit:
+        receipts = {"version": 1, "attachments": {}}
+    receipts.setdefault("attachments", {})[receipt_key] = entry
+    try:
+        write_json(receipt_path, receipts)
+    except OSError:
+        return False
+    return True
+
+
+def attach_file_to_record(
+    token: str,
+    database_id: str,
+    record_id: int,
+    file_path: Path,
+    *,
+    property_name: str,
+    dry_run: bool = False,
+    force: bool = False,
+    workspace_root: Optional[Path] = None,
+    receipt_path: Path = DEFAULT_NOTION_FILE_RECEIPT_PATH,
+) -> dict[str, Any]:
+    """Upload a local file and append it to a Notion ``files`` property.
+
+    The receipt is written before the remote mutation and a receipt failure is
+    reported without invalidating the completed attach (roadmap
+    ``NOTION-008``).  A retry recognises the file already present by receipt
+    ``sha256`` or, when the receipt was never persisted, by filename, so the
+    operator cannot duplicate the same attachment.
+    """
+    page = resolve_page_by_record_id(token, database_id, record_id)
+    ensure_page_status_allows_update(page)
+    data_source_id = discover_data_source_id(token, database_id)
+    schema = retrieve_data_source(token, data_source_id)
+    resolved_property_name, property_schema = find_named_prop(schema, property_name)
+    if not resolved_property_name or not property_schema:
+        raise SystemExit(f"Notion property not found: {property_name}")
+    if property_schema.get("type") != "files":
+        raise SystemExit(
+            f"Notion property '{resolved_property_name}' has type "
+            f"'{property_schema.get('type', 'unknown')}', expected 'files'."
+        )
+
+    metadata = _attachment_metadata(Path(file_path), workspace_root=workspace_root)
+    resolved_root = (workspace_root or Path.cwd()).resolve()
+    resolved_receipt_path = _attachment_receipt_path(receipt_path, resolved_root)
+    receipt_status = "ok"
+    if not _receipt_path_is_writable(resolved_receipt_path):
+        fallback_receipt = (
+            resolved_root / ".career-state" / "notion_receipts" / resolved_receipt_path.name
+        )
+        if _receipt_path_is_writable(fallback_receipt):
+            resolved_receipt_path = fallback_receipt
+        else:
+            receipt_status = "unavailable"
+    receipt_key = f"{page['id']}::{resolved_property_name}::{metadata['sha256']}"
+    receipts = {"version": 1, "attachments": {}}
+    if receipt_status == "ok":
+        try:
+            receipts = _load_file_upload_receipts(resolved_receipt_path)
+        except SystemExit:
+            # Um receipt ilegível não pode bloquear o anexo; a dedupe por nome
+            # mantém a retentativa idempotente.
+            receipts = {"version": 1, "attachments": {}}
+    previous = receipts["attachments"].get(receipt_key)
+    if isinstance(previous, dict) and previous.get("status") == "attached":
+        return {
+            "status": "already_attached",
+            "identity_source": "receipt_sha256",
+            "resolved_page_id": page["id"],
+            "resolved_record_id": record_id,
+            "property_name": resolved_property_name,
+            "receipt_path": str(resolved_receipt_path),
+            "receipt_status": receipt_status,
+            "content_length": metadata["content_length"],
+            "content_type": metadata["content_type"],
+            "sha256": metadata["sha256"],
+            "file_upload_id": previous.get("file_upload_id"),
+        }
+
+    current_property = _page_property_value(page, resolved_property_name, property_schema.get("id"))
+    existing_files = current_property.get("files", []) if isinstance(current_property, dict) else []
+    if not isinstance(existing_files, list):
+        raise SystemExit(f"Notion files property '{resolved_property_name}' returned an invalid value.")
+    existing_names = {
+        str(entry.get("name") or "").strip()
+        for entry in existing_files
+        if isinstance(entry, dict)
+    }
+    duplicate_name = bool(metadata["filename"]) and metadata["filename"] in existing_names
+
+    if dry_run:
+        return {
+            "status": "dry_run",
+            "resolved_page_id": page["id"],
+            "resolved_record_id": record_id,
+            "property_name": resolved_property_name,
+            "property_type": property_schema.get("type"),
+            "attachment_path": metadata["relative_path"],
+            "filename": metadata["filename"],
+            "content_length": metadata["content_length"],
+            "content_type": metadata["content_type"],
+            "sha256": metadata["sha256"],
+            "existing_files_count": len(existing_files),
+            "existing_match": "name_only" if duplicate_name and not force else None,
+            "would_attach": (not duplicate_name) or force,
+            "receipt_path": str(resolved_receipt_path),
+            "receipt_status": receipt_status,
+        }
+
+    if duplicate_name and not force:
+        return {
+            "status": "already_attached",
+            "identity_source": "name_only",
+            "warning": (
+                "Já existe um arquivo com este nome na propriedade; use --force "
+                "para enviar uma nova versão."
+            ),
+            "resolved_page_id": page["id"],
+            "resolved_record_id": record_id,
+            "property_name": resolved_property_name,
+            "receipt_path": str(resolved_receipt_path),
+            "receipt_status": receipt_status,
+            "content_length": metadata["content_length"],
+            "content_type": metadata["content_type"],
+            "sha256": metadata["sha256"],
+            "existing_files_count": len(existing_files),
+        }
+
+    base_receipt = {
+        "record_id": record_id,
+        "page_id": page["id"],
+        "property_name": resolved_property_name,
+        "attachment_path": metadata["relative_path"],
+        "filename": metadata["filename"],
+        "content_length": metadata["content_length"],
+        "content_type": metadata["content_type"],
+        "sha256": metadata["sha256"],
+    }
+    if receipt_status == "ok" and not _store_file_upload_receipt(
+        resolved_receipt_path, receipt_key, {**base_receipt, "status": "pending"}
+    ):
+        receipt_status = "unavailable"
+
+    upload = create_file_upload(token, metadata["filename"], metadata["content_type"])
+    file_upload_id = str(upload.get("id") or "").strip()
+    if not file_upload_id:
+        raise SystemExit("Notion did not return a file upload ID.")
+    uploaded = send_file_upload(token, file_upload_id, metadata["path"], metadata["content_type"])
+    if uploaded.get("status") != "uploaded":
+        raise SystemExit(
+            f"Notion file upload did not finish successfully: {uploaded.get('status', 'unknown')}"
+        )
+    page_payload = {
+        "properties": {
+            resolved_property_name: {
+                "files": [
+                    *existing_files,
+                    {
+                        "type": "file_upload",
+                        "file_upload": {"id": file_upload_id},
+                        "name": metadata["filename"],
+                    },
+                ]
+            }
+        }
+    }
+    updated_page = update_page(token, page["id"], page_payload)
+    if receipt_status == "ok" and not _store_file_upload_receipt(
+        resolved_receipt_path,
+        receipt_key,
+        {
+            **base_receipt,
+            "status": "attached",
+            "file_upload_id": file_upload_id,
+            "attached_at": datetime.now(timezone.utc).isoformat(),
+        },
+    ):
+        receipt_status = "unavailable"
+    return {
+        "status": "attached",
+        "resolved_page_id": page["id"],
+        "resolved_record_id": record_id,
+        "property_name": resolved_property_name,
+        "file_upload_id": file_upload_id,
+        "page": updated_page,
+        "receipt_path": str(resolved_receipt_path),
+        "receipt_status": receipt_status,
+        "content_length": metadata["content_length"],
+        "content_type": metadata["content_type"],
+        "sha256": metadata["sha256"],
+    }
+
 def first_non_empty_property(page: dict, names: list[str]) -> str:
     props = page.get("properties", {})
     for name in names:
@@ -632,11 +1096,19 @@ def normalize_text(text: str) -> str:
 
 
 def analysis_blocks_already_present(current_blocks: list[dict], analysis_blocks: list[dict]) -> bool:
-    """Return whether the exact analysis block sequence already exists on a page."""
+    """Return whether an analysis section already exists on a page.
+
+    The body changes when a FIT_MAP revision changes its score or evidence. The
+    stable heading is therefore the idempotency marker; the exact sequence
+    check remains useful for callers that provide an identical payload.
+    """
     expected = [normalize_text(block_text(block)) for block in analysis_blocks if block_text(block)]
     current = [normalize_text(block_text(block)) for block in current_blocks if block_text(block)]
     if not expected or len(expected) > len(current):
         return False
+    analysis_heading = normalize_text("Análise de aderência")
+    if analysis_heading in expected and analysis_heading in current:
+        return True
     width = len(expected)
     return any(current[index:index + width] == expected for index in range(len(current) - width + 1))
 
@@ -728,6 +1200,18 @@ def expected_job_description_slug(company: str, role: str) -> str:
     return f"{company_slug}_{role_slug}".strip("_")
 
 
+def is_company_rating_line(text: str) -> bool:
+    """Detect a marketplace header line that carries a trailing employer rating.
+
+    Glassdoor-style descriptions start with a company line such as
+    ``Beecenter Soluções em call Center3,9`` where the rating is glued to the
+    company name.  That line must not be mistaken for the role heading when the
+    company name itself has more than four words.
+    """
+    cleaned = text.strip().rstrip(".")
+    return bool(re.search(r"[A-Za-zÀ-ÿ]\d[.,]\d$", cleaned))
+
+
 def is_job_description_boilerplate_heading(text: str) -> bool:
     normalized = normalize_text(text)
     if not normalized:
@@ -752,9 +1236,27 @@ def is_job_description_boilerplate_heading(text: str) -> bool:
     return normalized.startswith(boilerplate_prefixes)
 
 
+def is_company_legal_name_line(text: str) -> bool:
+    """Detect a company heading by its legal suffix, regardless of word count.
+
+    Marketplace descriptions frequently open with the employer legal name
+    (for example ``Impulso Soluções Empresariais para Alimentação Ltda.``),
+    which exceeds the four-word heuristic and would otherwise be mistaken for
+    the role heading.
+    """
+    cleaned = text.strip().rstrip(".")
+    return bool(re.search(r"(?i)\b(ltda|eireli|epp|me|s\.?\s?a\.?|s/a)$", cleaned))
+
+
 def job_description_heading(text: str) -> str:
     fallback = ""
-    metadata_prefixes = ("empresa:", "fonte:", "extraído em:", "extraido em:")
+    metadata_prefixes = (
+        "empresa:",
+        "fonte:",
+        "portal:",
+        "extraído em:",
+        "extraido em:",
+    )
     candidates = [line.strip().lstrip("#").strip() for line in text.splitlines()]
     candidates = [line for line in candidates if line]
     for index, cleaned in enumerate(candidates):
@@ -771,7 +1273,19 @@ def job_description_heading(text: str) -> str:
                     continue
                 if next_line.casefold().startswith(metadata_prefixes):
                     return cleaned
-                if re.fullmatch(r"[\w\s&.,/-]+", cleaned) and len(cleaned.split()) <= 4 and len(next_line.split()) >= 2:
+                short_company_line = (
+                    re.fullmatch(r"[\w\s&.,/-]+", cleaned)
+                    and len(cleaned.split()) <= 4
+                    and len(next_line.split()) >= 2
+                )
+                # A company line with a glued employer rating (e.g.
+                # "Beecenter Soluções em call Center3,9") can exceed four words,
+                # so the role heading lives on the following line.
+                rating_company_line = is_company_rating_line(cleaned) and len(next_line.split()) >= 2
+                legal_name_company_line = (
+                    is_company_legal_name_line(cleaned) and len(next_line.split()) >= 2
+                )
+                if short_company_line or rating_company_line or legal_name_company_line:
                     if not is_job_description_boilerplate_heading(next_line):
                         return next_line
             return cleaned
@@ -1357,7 +1871,7 @@ def _read_extra_artifact(path: Path) -> str:
     return text
 
 
-def _text_to_blocks(text: str, *, max_blocks: int = 12) -> list[dict]:
+def _text_to_blocks(text: str, *, max_blocks: Optional[int] = None) -> list[dict]:
     blocks: list[dict] = []
     paragraphs = [part.strip() for part in re.split(r"\n\s*\n", text) if part.strip()]
     for paragraph in paragraphs:
@@ -1368,15 +1882,16 @@ def _text_to_blocks(text: str, *, max_blocks: int = 12) -> list[dict]:
                 cleaned = re.sub(r"^(?:[-*]|\d+\.)\s+", "", line).strip()
                 if cleaned:
                     blocks.append(bullet_block(cleaned))
-                    if len(blocks) >= max_blocks:
-                        return blocks
             continue
         normalized = " ".join(lines)
         if normalized:
             blocks.append(paragraph_block(normalized))
-            if len(blocks) >= max_blocks:
-                return blocks
-    return blocks[:max_blocks]
+    if max_blocks is not None and len(blocks) > max_blocks:
+        raise ValueError(
+            f"text payload creates {len(blocks)} blocks and exceeds max_blocks={max_blocks}; "
+            "refusing to drop content"
+        )
+    return blocks
 
 
 def extra_memory_blocks(
@@ -1395,10 +1910,10 @@ def extra_memory_blocks(
         blocks.append(paragraph_block(f"Origem local: {artifact}"))
         text = _read_extra_artifact(artifact)
         truncated = text[:6000].rstrip()
-        blocks.extend(_text_to_blocks(truncated, max_blocks=10))
+        blocks.extend(_text_to_blocks(truncated))
         if len(text) > len(truncated):
             blocks.append(paragraph_block("Conteúdo truncado para caber no corpo do Notion; fonte oficial permanece no arquivo local."))
-    return blocks[:30]
+    return blocks
 
 
 def property_value(prop, value: Any):
@@ -1498,6 +2013,38 @@ def prioritized_experiences_text(fit_map: dict) -> str:
         if text.strip():
             parts.append(text)
     return "\n".join(parts).strip()
+
+
+def _career_notion_service():
+    """Import the canonical notion service, bootstrapping ``src`` when needed."""
+    root_module = Path(__file__).resolve().parent.parent / "src"
+    try:
+        from career.services import notion as notion_service
+    except ModuleNotFoundError:
+        if str(root_module) not in sys.path:
+            sys.path.insert(0, str(root_module))
+        from career.services import notion as notion_service
+    return notion_service
+
+
+def _enrich_fit_map_governance(fit_map: dict, fit_map_path = None) -> dict:
+    """Fill harness-only ``service_*`` keys from the canonical application dir.
+
+    The direct runtime never enriches the FIT_MAP with ``service_*``, so the
+    governance properties stayed empty.  All values come from artifacts that
+    already exist locally; the harness path keeps priority because the helper
+    only fills missing keys.
+    """
+    try:
+        notion_service = _career_notion_service()
+    except ModuleNotFoundError:
+        return fit_map
+    try:
+        return notion_service.enrich_fit_map_governance(
+            fit_map, fit_map_path=Path(fit_map_path) if fit_map_path else None
+        )
+    except Exception:
+        return fit_map
 
 
 def governance_field_values(fit_map: dict) -> dict[str, Any]:
@@ -1663,14 +2210,38 @@ def _extract_body_derived_values(body_text: str, description: str, cache_keyword
     return values
 
 
-def _local_governance_values(record_id: Optional[int], app_v2_dir: Path) -> dict[str, Any]:
-    if record_id is None:
+def _canonical_application_dir(
+    record_id: Optional[int], app_v2_dir: Path, page_id: str = ""
+) -> Optional[Path]:
+    """Resolve the application directory by canonical id, not by Notion record id."""
+    candidates: list[Path] = []
+    try:
+        notion_service = _career_notion_service()
+        application_id = notion_service.resolve_application_id_for_page(
+            str(page_id or ""), record_id
+        )
+    except Exception:
+        application_id = ""
+    if application_id:
+        candidates.append(app_v2_dir / application_id)
+    if record_id is not None:
+        candidates.append(app_v2_dir / str(record_id))
+    for candidate in candidates:
+        if (candidate / "fit_map.json").is_file():
+            return candidate
+    return None
+
+
+def _local_governance_values(
+    record_id: Optional[int], app_v2_dir: Path, page_id: str = ""
+) -> dict[str, Any]:
+    if record_id is None and not page_id:
         return {}
-    app_dir = app_v2_dir / str(record_id)
+    app_dir = _canonical_application_dir(record_id, app_v2_dir, page_id)
+    if app_dir is None:
+        return {}
     fit_map_path = app_dir / "fit_map.json"
-    if not fit_map_path.exists():
-        return {}
-    fit_map = read_json(fit_map_path)
+    fit_map = _enrich_fit_map_governance(read_json(fit_map_path), fit_map_path)
     values = governance_field_values(fit_map)
     manifest_path = app_dir / "manifest.json"
     if manifest_path.exists():
@@ -1785,12 +2356,19 @@ def backfill_governance_fields(
     dry_run: bool = True,
     report_path: Path = DEFAULT_GOVERNANCE_BACKFILL_REPORT,
     excluded_statuses: Optional[list[str]] = None,
+    include_in_progress: bool = False,
 ) -> dict:
     cache = read_json(cache_path)
     data_source_id = discover_data_source_id(token, database_id)
     schema = retrieve_data_source(token, data_source_id)
     sweep_records, invalid_files = load_sweep_records(sweep_dir)
     exclusions = excluded_statuses or ["Desisti da vaga", "Deletada", "Aplicação andamento"]
+    if include_in_progress and excluded_statuses is None:
+        exclusions = [
+            item
+            for item in exclusions
+            if normalize_text(item) != normalize_text("Aplicação andamento")
+        ]
     normalized_exclusions = {normalize_text(item) for item in exclusions}
 
     processed = []
@@ -1831,7 +2409,7 @@ def backfill_governance_fields(
             continue
 
         field_values: dict[str, Any] = {}
-        field_values = _prefer_value(field_values, _local_governance_values(record_id, app_v2_dir))
+        field_values = _prefer_value(field_values, _local_governance_values(record_id, app_v2_dir, page_id))
         field_values = _prefer_value(field_values, _cache_governance_values(application))
 
         sweep_payload = (sweep_records.get(page_id) or {}).get("payload")
@@ -1873,7 +2451,7 @@ def backfill_governance_fields(
             "title": title,
             "status": status,
             "result": result_label,
-            "source_local": bool(_local_governance_values(record_id, app_v2_dir)),
+            "source_local": bool(_local_governance_values(record_id, app_v2_dir, page_id)),
             "source_sweep": bool(sweep_payload),
             "populated_fields": populated_fields,
             "mojibake_skipped_fields": mojibake_skipped_fields,
@@ -2151,7 +2729,11 @@ def notion_analysis_blocks(
             service_lines.append(f"Tentativas de repair: {fit_map.get('service_repair_attempt_count')}")
         blocks.extend(bullet_block(line) for line in service_lines)
     blocks.extend(extra_memory_blocks(extra_artifacts=extra_artifacts, extra_notes=extra_notes))
-    return blocks[:100]
+    if len(blocks) > 100:
+        raise ValueError(
+            f"Notion analysis payload has {len(blocks)} children; maximum of 100 children per request"
+        )
+    return blocks
 
 
 def read_job_description(path) -> str:
@@ -2388,7 +2970,9 @@ def create_from_fit_map(
     extra_notes: Optional[list[str]] = None,
     allow_duplicate_create: bool = False,
 ) -> dict:
-    fit_map = json.loads(fit_map_path.read_text(encoding="utf-8"))
+    fit_map = _enrich_fit_map_governance(
+        json.loads(fit_map_path.read_text(encoding="utf-8")), fit_map_path
+    )
     status = sanitize_automation_status(status)
     resolved_job_description_path = job_description_path
     job_description_source = "explicit" if job_description_path else ""
@@ -2535,7 +3119,9 @@ def update_from_fit_map(
     extra_notes: Optional[list[str]] = None,
     governance: Optional[dict[str, Any]] = None,
 ) -> dict:
-    fit_map = json.loads(fit_map_path.read_text(encoding="utf-8"))
+    fit_map = _enrich_fit_map_governance(
+        json.loads(fit_map_path.read_text(encoding="utf-8")), fit_map_path
+    )
     status = sanitize_automation_status(status)
     current_page = extract_page_payload(token, page_id)
     ensure_page_status_allows_update(
@@ -2572,9 +3158,9 @@ def update_from_fit_map(
         resolved_job_description_path,
         fallback_url=current_source_url,
     )
-    title = role.strip()
+    title = f"{company} - {role}".strip(" -")
     if not title:
-        title = f"{company} - {role}".strip(" -")
+        title = role.strip()
     properties[title_name] = property_value(title_prop, title)
     mappings = {
         "fit": score,
@@ -2623,6 +3209,8 @@ def update_from_fit_map(
         }
 
     updated_page = update_page(token, page_id, page_payload)
+    if isinstance(updated_page, dict) and current_page.get("url") and not updated_page.get("url"):
+        updated_page["url"] = current_page["url"]
     if blocks and analysis_already_present:
         appended = {
             "status": "skipped",
@@ -2837,8 +3425,11 @@ def update_description_record(
             "description_chars": len(job_description),
             "source_url": metadata["source_url"] or None,
         }
+    updated_page = update_page(token, page["id"], payload)
+    if isinstance(updated_page, dict) and page.get("url") and not updated_page.get("url"):
+        updated_page["url"] = page["url"]
     return {
-        "page": update_page(token, page["id"], payload),
+        "page": updated_page,
         "resolved_page_id": page["id"],
         "resolved_record_id": record_id,
         "job_description_path": str(job_description_path),
@@ -3010,7 +3601,147 @@ def compact_notion_write_result(result: dict, *, dry_run: bool, operation: str) 
         "append_action": result.get("append_action"),
         "insert_after_block_text": result.get("insert_after_block_text"),
         "has_anchor": bool(result.get("insert_after_block_id") or result.get("insert_after_block_text")),
+        "direct_receipt_status": (result.get("direct_receipt") or {}).get("status"),
+        "direct_receipt_path": (result.get("direct_receipt") or {}).get("receipt_path"),
+        "application_stage": (result.get("direct_receipt") or {}).get("stage"),
     }
+
+
+def register_direct_notion_sync(**kwargs):
+    """Lazy import for the canonical direct-mode Notion receipt publisher."""
+    from career.services.notion_persistence import register_direct_notion_sync as persist
+
+    return persist(**kwargs)
+
+
+def persist_direct_notion_result(
+    result: dict,
+    *,
+    application_id: str,
+    action: str,
+    receipt_path: Path | None = None,
+    workspace_root: Path | None = None,
+    database=None,
+) -> dict:
+    """Bind a confirmed remote page write to the scoped SQLite application."""
+    normalized_application_id = str(application_id or "").strip()
+    if not normalized_application_id:
+        raise ValueError("direct Notion persistence requires application_id")
+    if not isinstance(result, dict):
+        raise ValueError("direct Notion write result must be an object")
+    page = result.get("page") if isinstance(result.get("page"), dict) else {}
+    page_id = str(
+        result.get("resolved_page_id") or result.get("page_id") or page.get("id") or ""
+    ).strip()
+    url = str(result.get("url") or result.get("notion_url") or page.get("url") or "").strip()
+    if not page_id or not url:
+        raise ValueError("direct Notion write did not return page_id and url")
+
+    root_module = Path(__file__).resolve().parent.parent / "src"
+    try:
+        from career.paths import ROOT
+    except ModuleNotFoundError as exc:
+        if str(root_module) not in sys.path:
+            sys.path.insert(0, str(root_module))
+        try:
+            from career.paths import ROOT
+        except ModuleNotFoundError:
+            raise exc
+    from career.services.application_context import canonical_database
+
+    root = (workspace_root or ROOT).resolve()
+    owned_database = database is None
+    db = database or canonical_database(root=root)
+    try:
+        receipt = register_direct_notion_sync(
+            database=db,
+            application_id=normalized_application_id,
+            page_id=page_id,
+            url=url,
+            action=action,
+            receipt_path=receipt_path,
+            workspace_root=root,
+        )
+    finally:
+        if owned_database:
+            db.close()
+    result["direct_receipt"] = receipt
+    result["resolved_page_id"] = page_id
+    result["notion_url"] = url
+    return result
+
+
+def require_direct_notion_scope(application_id: str | None, *, dry_run: bool) -> None:
+    """Prevent a real direct write that cannot publish a scoped receipt."""
+    if not dry_run and not str(application_id or "").strip():
+        raise SystemExit(
+            "Direct Notion writes require --application-id so the SQLite receipt can be persisted."
+        )
+
+
+def resolve_scoped_notion_inputs(
+    application_id: str,
+    fit_map_path: Path | None,
+    job_description_path: Path | None,
+    *,
+    workspace_root: Path | None = None,
+) -> tuple[Path, Path]:
+    """Resolve Notion inputs from the application scope, never the global pointer.
+
+    ``--application-id`` is an identity selector, not merely a receipt flag.
+    When it is present, default/global paths are replaced by the canonical
+    application directory and explicit paths from another scope are rejected.
+    """
+    normalized_application_id = str(application_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", normalized_application_id):
+        raise SystemExit("Notion application-id is invalid for scoped execution.")
+
+    root = (workspace_root or Path.cwd()).resolve()
+    scoped_dir = root / ".career-state" / "applications_v2" / normalized_application_id
+    expected_fit_map = (scoped_dir / "fit_map.json").resolve()
+    expected_job_description = (scoped_dir / "job_description.md").resolve()
+
+    supplied_fit_map = (
+        (root / fit_map_path).resolve()
+        if fit_map_path and not fit_map_path.is_absolute()
+        else (fit_map_path.resolve() if fit_map_path else None)
+    )
+    is_default_fit_map = fit_map_path is None or (
+        fit_map_path is not None
+        and not fit_map_path.is_absolute()
+        and fit_map_path == Path(".career-state/fit_map.json")
+    )
+    if is_default_fit_map:
+        resolved_fit_map = expected_fit_map
+    elif supplied_fit_map != expected_fit_map:
+        raise SystemExit(
+            "--application-id requires a scoped FIT_MAP under "
+            f".career-state/applications_v2/{normalized_application_id}/; "
+            "refusing a FIT_MAP from another scope."
+        )
+    else:
+        resolved_fit_map = supplied_fit_map
+
+    supplied_job = (
+        (root / job_description_path).resolve()
+        if job_description_path and not job_description_path.is_absolute()
+        else (job_description_path.resolve() if job_description_path else None)
+    )
+    if supplied_job is None:
+        resolved_job = expected_job_description
+    elif supplied_job != expected_job_description:
+        raise SystemExit(
+            "--application-id requires a scoped job description under "
+            f".career-state/applications_v2/{normalized_application_id}/; "
+            "refusing a description from another scope."
+        )
+    else:
+        resolved_job = supplied_job
+
+    for label, path in (("FIT_MAP", resolved_fit_map), ("job description", resolved_job)):
+        if not path.is_file():
+            raise SystemExit(f"Scoped {label} not found for application {normalized_application_id}: {path}")
+    return resolved_fit_map, resolved_job
 
 
 def main() -> int:
@@ -3026,6 +3757,7 @@ def main() -> int:
     governance_backfill_parser.add_argument("--cache-path", default=str(DEFAULT_SWEEP_CACHE))
     governance_backfill_parser.add_argument("--sweep-dir", default=str(DEFAULT_SWEEP_DIR))
     governance_backfill_parser.add_argument("--report", default=str(DEFAULT_GOVERNANCE_BACKFILL_REPORT))
+    governance_backfill_parser.add_argument("--include-in-progress", action="store_true")
 
     list_parser = subparsers.add_parser("list")
     list_parser.add_argument("--limit", type=int, default=20)
@@ -3074,6 +3806,8 @@ def main() -> int:
     refresh_cache_parser.add_argument("--cache-output", default=str(DEFAULT_SWEEP_CACHE))
 
     create_parser = subparsers.add_parser("create-from-fit-map")
+    create_parser.add_argument("--application-id", default=None)
+    create_parser.add_argument("--receipt", default=None)
     create_parser.add_argument("--fit-map", default=".career-state/fit_map.json")
     create_parser.add_argument("--job-description", default=None)
     create_parser.add_argument("--dry-run", action="store_true")
@@ -3089,6 +3823,8 @@ def main() -> int:
 
     update_parser = subparsers.add_parser("update-from-fit-map")
     update_parser.add_argument("page_id")
+    update_parser.add_argument("--application-id", default=None)
+    update_parser.add_argument("--receipt", default=None)
     update_parser.add_argument("--fit-map", default=".career-state/fit_map.json")
     update_parser.add_argument("--job-description", default=None)
     update_parser.add_argument("--dry-run", action="store_true")
@@ -3101,6 +3837,8 @@ def main() -> int:
 
     update_record_parser = subparsers.add_parser("update-from-fit-map-record")
     update_record_parser.add_argument("record_id", type=int)
+    update_record_parser.add_argument("--application-id", default=None)
+    update_record_parser.add_argument("--receipt", default=None)
     update_record_parser.add_argument("--fit-map", default=".career-state/fit_map.json")
     update_record_parser.add_argument("--job-description", default=None)
     update_record_parser.add_argument("--dry-run", action="store_true")
@@ -3129,7 +3867,38 @@ def main() -> int:
     create_description_parser.add_argument("--allow-duplicate-create", action="store_true")
     create_description_parser.add_argument("--status", default="Fila Agente")
 
+    attach_file_parser = subparsers.add_parser("attach-file")
+    attach_file_parser.add_argument("record_id", nargs="?", type=int)
+    attach_file_parser.add_argument("--record-id", dest="record_id_option", type=int)
+    attach_file_parser.add_argument("--file", required=True)
+    attach_file_parser.add_argument("--property", dest="property_name", required=True)
+    attach_file_parser.add_argument("--dry-run", action="store_true")
+    attach_file_parser.add_argument("--receipt", default=str(DEFAULT_NOTION_FILE_RECEIPT_PATH))
+    attach_file_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Reenvia o arquivo mesmo quando a propriedade já tem um item com o mesmo nome.",
+    )
+
+    archive_record_parser = subparsers.add_parser("archive-record")
+    archive_record_parser.add_argument("record_id", nargs="?", type=int)
+    archive_record_parser.add_argument("--record-id", dest="record_id_option", type=int)
+    archive_record_parser.add_argument("--reason", required=True)
+    archive_record_parser.add_argument("--dry-run", action="store_true")
+    archive_record_parser.add_argument("--archive-page", action="store_true")
+    archive_record_parser.add_argument(
+        "--receipt", default=str(DEFAULT_NOTION_ARCHIVE_RECEIPT_PATH)
+    )
+
     args = parser.parse_args()
+    if args.command in {"create-from-fit-map", "update-from-fit-map", "update-from-fit-map-record"}:
+        require_direct_notion_scope(args.application_id, dry_run=args.dry_run)
+        if args.application_id:
+            args.fit_map, args.job_description = resolve_scoped_notion_inputs(
+                args.application_id,
+                Path(args.fit_map) if args.fit_map else None,
+                Path(args.job_description) if args.job_description else None,
+            )
     token, default_database_id = notion_config()
     database_id = args.database_id or default_database_id
 
@@ -3151,6 +3920,7 @@ def main() -> int:
             sweep_dir=Path(args.sweep_dir),
             dry_run=args.dry_run,
             report_path=Path(args.report),
+            include_in_progress=args.include_in_progress,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -3287,6 +4057,7 @@ def main() -> int:
         return 0
 
     if args.command == "create-from-fit-map":
+        require_direct_notion_scope(args.application_id, dry_run=args.dry_run)
         template_id = args.template_id or os.environ.get("NOTION_APPLICATIONS_TEMPLATE_ID", "").strip() or None
         result = create_from_fit_map(
             token,
@@ -3303,10 +4074,18 @@ def main() -> int:
             extra_artifacts=[Path(item) for item in (args.extra_artifact or [])],
             extra_notes=list(args.extra_note or []),
         )
+        if not args.dry_run:
+            result = persist_direct_notion_result(
+                result,
+                application_id=args.application_id,
+                action="direct_create",
+                receipt_path=Path(args.receipt) if args.receipt else None,
+            )
         print(json.dumps(compact_notion_write_result(result, dry_run=args.dry_run, operation="create_from_fit_map") if args.compact else result, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "update-from-fit-map":
+        require_direct_notion_scope(args.application_id, dry_run=args.dry_run)
         result = update_from_fit_map(
             token,
             database_id,
@@ -3320,10 +4099,18 @@ def main() -> int:
             extra_artifacts=[Path(item) for item in (args.extra_artifact or [])],
             extra_notes=list(args.extra_note or []),
         )
+        if not args.dry_run:
+            result = persist_direct_notion_result(
+                result,
+                application_id=args.application_id,
+                action="direct_update",
+                receipt_path=Path(args.receipt) if args.receipt else None,
+            )
         print(json.dumps(compact_notion_write_result(result, dry_run=args.dry_run, operation="update_from_fit_map") if args.compact else result, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "update-from-fit-map-record":
+        require_direct_notion_scope(args.application_id, dry_run=args.dry_run)
         result = update_from_fit_map_record(
             token,
             database_id,
@@ -3337,6 +4124,13 @@ def main() -> int:
             extra_artifacts=[Path(item) for item in (args.extra_artifact or [])],
             extra_notes=list(args.extra_note or []),
         )
+        if not args.dry_run:
+            result = persist_direct_notion_result(
+                result,
+                application_id=args.application_id,
+                action="direct_update_record",
+                receipt_path=Path(args.receipt) if args.receipt else None,
+            )
         print(json.dumps(compact_notion_write_result(result, dry_run=args.dry_run, operation="update_from_fit_map_record") if args.compact else result, ensure_ascii=False, indent=2))
         return 0
 
@@ -3369,6 +4163,39 @@ def main() -> int:
             status=args.status,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "attach-file":
+        record_id = args.record_id_option if args.record_id_option is not None else args.record_id
+        if record_id is None:
+            attach_file_parser.error("record_id positional or --record-id is required")
+        result = attach_file_to_record(
+            token,
+            database_id,
+            record_id,
+            Path(args.file),
+            property_name=args.property_name,
+            dry_run=args.dry_run,
+            force=args.force,
+            receipt_path=Path(args.receipt),
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+        return 0
+
+    if args.command == "archive-record":
+        record_id = args.record_id_option if args.record_id_option is not None else args.record_id
+        if record_id is None:
+            archive_record_parser.error("record_id positional or --record-id is required")
+        result = archive_notion_record(
+            token,
+            database_id,
+            record_id,
+            reason=args.reason,
+            dry_run=args.dry_run,
+            archive_page=args.archive_page,
+            receipt_path=Path(args.receipt),
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
         return 0
 
     return 2
