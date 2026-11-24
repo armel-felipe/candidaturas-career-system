@@ -100,7 +100,7 @@ def verify_runtime(
 
 def _load_compose_payloads(root: Path) -> list[dict[str, Any]]:
     payloads: list[dict[str, Any]] = []
-    for path in (root / "compose.yaml", root / "app" / "deploy" / "hermes" / "compose.yaml"):
+    for path in (root / "compose.yaml", root / "deploy" / "hermes" / "compose.yaml"):
         if not path.is_file():
             continue
         try:
@@ -111,8 +111,8 @@ def _load_compose_payloads(root: Path) -> list[dict[str, Any]]:
 
 
 def _check_runtime_source(payloads: list[dict[str, Any]]) -> tuple[bool, dict[str, Any], str]:
-    if len(payloads) < 2:
-        return False, {"compose_files": len(payloads)}, "both canonical and reference Compose files are required"
+    if not payloads:
+        return False, {"compose_files": 0}, "no canonical Compose file found"
     services_checked = 0
     failures: list[str] = []
     for payload in payloads:

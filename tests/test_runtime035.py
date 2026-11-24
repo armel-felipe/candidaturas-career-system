@@ -107,6 +107,11 @@ def test_runtime_mode_does_not_leak_environment_changes(monkeypatch: pytest.Monk
 
 
 def test_direct_deployment_profiles_declare_runtime_mode():
-    for relative in ("compose.yaml", "app/deploy/hermes/compose.yaml"):
-        text = (ROOT / relative).read_text(encoding="utf-8")
-        assert "CAREER_RUNTIME_MODE: direct" in text
+    compose_paths = [
+        ROOT / "compose.yaml",
+        ROOT / "deploy" / "hermes" / "compose.yaml",
+    ]
+    existing = [path for path in compose_paths if path.is_file()]
+    assert existing, "at least one canonical compose file must exist"
+    for path in existing:
+        assert "CAREER_RUNTIME_MODE: direct" in path.read_text(encoding="utf-8"), path

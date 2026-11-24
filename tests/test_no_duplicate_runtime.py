@@ -1,43 +1,55 @@
+"""Regressão: existe apenas um runtime canônico.
+
+O espelho `app/` foi removido do repositório em 2026-11-24 (saneamento): ele era
+uma cópia defasada do projeto e podia ser confundida com um segundo runtime.
+Este teste impede que a duplicata volte como fonte de deploy.
+"""
 from __future__ import annotations
 
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
+COMPOSE_FILES = (ROOT / "compose.yaml", ROOT / "deploy" / "hermes" / "compose.yaml")
 
 
 class DuplicateRuntimeTests(unittest.TestCase):
-    def test_app_is_documented_as_compatibility_only(self) -> None:
-        readme = (ROOT / "app" / "README.md").read_text(encoding="utf-8")
-        agents = (ROOT / "app" / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("não é um runtime de produção", readme)
-        self.assertIn("runtime canônico", agents)
-        self.assertIn("Não importe módulos de `app/src`", agents)
+    def test_app_runtime_is_not_tracked_and_is_ignored(self) -> None:
+        ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("\n/app/\n", f"\n{ignore}\n")
+        self.assertFalse((ROOT / "app" / "README.md").exists())
+        self.assertFalse((ROOT / "app" / "AGENTS.md").exists())
 
     def test_production_compose_has_no_app_runtime_mount(self) -> None:
-        for path in (ROOT / "compose.yaml", ROOT / "app" / "deploy" / "hermes" / "compose.yaml"):
+        for path in COMPOSE_FILES:
+            if not path.is_file():
+                continue
             content = path.read_text(encoding="utf-8")
-            self.assertNotIn("/opt/agent-projects/candidaturas/app:/workspace/candidaturas", content)
-            self.assertNotIn("/opt/agent-projects/candidaturas/app/src:", content)
-            self.assertNotIn("/opt/agent-projects/candidaturas/app/scripts:", content)
+            for forbidden in (
+                "/opt/agent-projects/candidaturas/app:/workspace/candidaturas",
+                "/opt/agent-projects/candidaturas/app/src:",
+                "/opt/agent-projects/candidaturas/app/scripts:",
+            ):
+                self.assertNotIn(forbidden, content, path)
 
-    def test_compatibility_skills_point_to_root_skills(self) -> None:
-        for relative in (
-            "app/.agents/skills/career-system/SKILL.md",
-            "app/.agents/skills/processe-a-vaga/SKILL.md",
-        ):
-            content = (ROOT / relative).read_text(encoding="utf-8")
-            self.assertIn("compatibilidade", content.lower())
-            self.assertIn("raiz", content.lower())
-
-    def test_vps_migration_syncs_root_runtime_not_app_runtime(self) -> None:
-        content = (ROOT / "app" / "deploy" / "hermes" / "migrate-to-vps.sh").read_text(
-            encoding="utf-8"
+    def test_canonical_skills_are_the_only_skill_source(self) -> None:
+        for relative in ("career-system/SKILL.md", "processe-a-vaga/SKILL.md"):
+            self.assertTrue((ROOT / ".agents" / "skills" / relative).is_file(), relative)
+        mirrored = (
+            list((ROOT / "app" / ".agents" / "skills").rglob("SKILL.md"))
+            if (ROOT / "app" / ".agents").is_dir()
+            else []
         )
-        self.assertIn('"$project_root/" "$target_host:$target_root/"', content)
-        self.assertIn("--exclude=app/", content)
-        self.assertNotIn('"$project_root/app/" "$target_host:$target_root/app/"', content)
+        self.assertEqual(mirrored, [], "app/ must not mirror canonical skills")
+
+    def test_reference_compose_declares_only_the_direct_bot(self) -> None:
+        existing = [path for path in COMPOSE_FILES if path.is_file()]
+        self.assertTrue(existing, "at least one canonical compose file must exist")
+        for path in existing:
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("CAREER_RUNTIME_MODE: direct", content, path)
+            self.assertIn("vagas_bot_01", content, path)
+            self.assertNotIn("vagas_bot_02", content, path)
 
 
 if __name__ == "__main__":
