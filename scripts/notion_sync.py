@@ -2752,12 +2752,23 @@ def build_description_properties(
     include_application_date: bool = False,
 ) -> dict:
     properties: dict[str, Any] = {}
+    title_name: str | None = None
 
     if include_title:
         title_name, title_prop = find_prop(schema, "title", "title")
         if not title_name or not title_prop:
             raise SystemExit("Could not find a title property in the Notion database.")
-        title = role if include_company_role else f"{company} - {role}".strip(" -")
+        if include_company_role:
+            # Early capture must compose ``Empresa - Cargo`` (NOTION-013).  The
+            # flag used to mean the opposite and produced ``title = role``,
+            # diverging from create-from-fit-map and update-from-fit-map.
+            if not company.strip() or not role.strip():
+                raise SystemExit(
+                    "Company and role are required to compose the Notion vacancy title."
+                )
+            title = f"{company.strip()} - {role.strip()}"
+        else:
+            title = f"{company} - {role}".strip(" -")
         if not title:
             raise SystemExit("Company and role are required to create a Notion vacancy record.")
         properties[title_name] = property_value(title_prop, title)
@@ -2778,6 +2789,11 @@ def build_description_properties(
             continue
         prop_name, prop = find_prop(schema, logical_name)
         if not prop_name:
+            continue
+        if title_name and prop_name == title_name and logical_name in {"role", "company"}:
+            # ``role`` aliases "Vaga"/"Cargo"; when the database has no
+            # dedicated property for the text mirror, writing it here would
+            # overwrite the composed ``Empresa - Cargo`` title (NOTION-013).
             continue
         converted = property_value(prop, value)
         if converted is not None:
