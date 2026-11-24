@@ -29,9 +29,6 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from email.mime.base import MIMEBase
-from email import encoders
 from pathlib import Path
 
 # Ensure sibling modules (_hermes_home) are importable when run standalone.
@@ -73,7 +70,7 @@ def _ensure_authenticated():
 
 def _stored_token_scopes() -> list[str]:
     try:
-        data = json.loads(TOKEN_PATH.read_text())
+        data = json.loads(TOKEN_PATH.read_text(encoding="utf-8"))
     except Exception:
         return list(SCOPES)
     scopes = data.get("scopes")
@@ -111,7 +108,7 @@ def _run_gws(parts: list[str], *, params: dict | None = None, body: dict | None 
     result = subprocess.run(
         cmd,
         capture_output=True,
-        text=True,
+        text=True, encoding='utf-8', errors='replace',
         env=_gws_env(),
     )
     if result.returncode != 0:
@@ -195,7 +192,7 @@ def get_credentials():
             json.dumps(
                 _normalize_authorized_user_payload(json.loads(creds.to_json())),
                 indent=2,
-            )
+            ), encoding="utf-8"
         )
     if not creds.valid:
         print("Token is invalid. Re-run setup.", file=sys.stderr)
@@ -319,18 +316,30 @@ def gmail_get(args):
 
 
 def gmail_send(args):
-    # Local patch: support --attach (one or more files) via MIMEMultipart.
-    # The base skill ships with MIMEText only; we add multipart so candidates
-    # like Felipe can attach CVs directly when sending application emails.
-    attachments = getattr(args, "attach", []) or []
-    use_multipart = bool(attachments)
-
-    if use_multipart:
-        message = MIMEMultipart()
-        message.attach(MIMEText(args.body, "html" if args.html else "plain"))
-    else:
+    if _gws_binary():
         message = MIMEText(args.body, "html" if args.html else "plain")
+        message["To"] = args.to
+        message["Subject"] = args.subject
+        if args.cc:
+            message["Cc"] = args.cc
+        if args.from_header:
+            message["From"] = args.from_header
 
+        raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
+        body = {"raw": raw}
+        if args.thread_id:
+            body["threadId"] = args.thread_id
+
+        result = _run_gws(
+            ["gmail", "users", "messages", "send"],
+            params={"userId": "me"},
+            body=body,
+        )
+        print(json.dumps({"status": "sent", "id": result["id"], "threadId": result.get("threadId", "")}, indent=2))
+        return
+
+    service = build_service("gmail", "v1")
+    message = MIMEText(args.body, "html" if args.html else "plain")
     message["To"] = args.to
     message["Subject"] = args.subject
     if args.cc:
@@ -338,40 +347,13 @@ def gmail_send(args):
     if args.from_header:
         message["From"] = args.from_header
 
-    # Attach files (preserves filename; auto-detects MIME type)
-    from pathlib import Path as _P
-    from mimetypes import guess_type as _guess_type
-    for path_str in attachments:
-        p = _P(path_str).expanduser()
-        if not p.exists():
-            raise SystemExit(f"attachment not found: {p}")
-        ctype, _ = _guess_type(str(p))
-        if ctype is None:
-            ctype = "application/octet-stream"
-        maintype, subtype = ctype.split("/", 1)
-        with p.open("rb") as f:
-            part = MIMEBase(maintype, subtype)
-            part.set_payload(f.read())
-        encoders.encode_base64(part)
-        part.add_header("Content-Disposition", f'attachment; filename="{p.name}"')
-        message.attach(part)
-
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
     body = {"raw": raw}
 
     if args.thread_id:
         body["threadId"] = args.thread_id
 
-    if _gws_binary():
-        result = _run_gws(
-            ["gmail", "users", "messages", "send"],
-            params={"userId": "me"},
-            body=body,
-        )
-    else:
-        service = build_service("gmail", "v1")
-        result = service.users().messages().send(userId="me", body=body).execute()
-
+    result = service.users().messages().send(userId="me", body=body).execute()
     print(json.dumps({"status": "sent", "id": result["id"], "threadId": result.get("threadId", "")}, indent=2))
 
 
@@ -1093,7 +1075,6 @@ def main():
     p.add_argument("--cc", default="")
     p.add_argument("--from", dest="from_header", default="", help="Custom From header (e.g. '\"Agent Name\" <user@example.com>')")
     p.add_argument("--html", action="store_true", help="Send body as HTML")
-    p.add_argument("--attach", action="append", default=[], help="Path to a file to attach (repeat for multiple files)")
     p.add_argument("--thread-id", default="", help="Thread ID for threading")
     p.set_defaults(func=gmail_send)
 
