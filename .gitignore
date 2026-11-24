@@ -96,3 +96,23 @@ scripts/generated/*.js
 query.json
 teste_conexao.txt
 thhomas_case_apresentacao.txt
+cv_content_debug.json
+*.bak-*
+.pytest-cache/
+*.deb
+
+# Lockfiles de controle local
+control-plane/*.lock
+
+# Cópias locais do projeto e vendor removidos do índice (saneamento 2026-11-24)
+/app/
+/scripts/generated/
+/scripts/docx/generate_cv_*.js
+/scripts/docx/generate_experience_blocks.js
+/scripts/docx/cv_dadri_shop.js
+
+# Backups locais de runtime/vendor
+/hermes-src.backup-*/
+/hermes-src-*/
+/hermes-runtime.backup-*/
+/scripts/write_draft_*.py
