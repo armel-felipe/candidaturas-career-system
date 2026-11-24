@@ -2,6 +2,41 @@
 
 Sistema local de candidatura executiva. Toda tarefa relacionada a vaga, CV, pitch, carta, Gupy ou networking é executada pelas skills deste projeto.
 
+## Modo operacional ativo: dois gateways em paralelo
+
+O estado canônico é a **coexistência** de dois bots, cada um com seu runtime:
+
+- `vagas_bot_01` → Hermes (`candidaturas-hermes-bot.service`, container
+  `hermes-vagas-bot-01`), em `/workspace/candidaturas`.
+- `vagas_bot_02` → OpenCode v2 (`candidaturas-opencode-telegram.service`),
+  usando o serviço compartilhado em `127.0.0.1:49374` e o projeto canônico
+  `/opt/agent-projects/candidaturas`.
+
+Os dois gateways usam tokens de Telegram diferentes e não se bloqueiam. O modo
+`both` é o padrão: `python3 scripts/agent_runtime_select.py status` deve
+retornar `bot_01_hermes=active`, `bot_02_opencode=active`,
+`opencode_bot_health=healthy` e `coexistence=ok`. O serviço
+`candidaturas-runtime` restaura `both` no boot.
+
+`select hermes` e `select opencode` continuam existindo apenas como rollback
+deliberado e são destrutivos (param o outro gateway). Nunca iniciar dois
+processos para o **mesmo** bot; o token de `vagas_bot_02` pertence a um único
+gateway.
+
+No bot_02, a sessão do Telegram é a mesma sessão do OpenCode: use
+`opencode attach http://127.0.0.1:49374 --dir /opt/agent-projects/candidaturas
+--session <SESSION_ID>` para continuar a conversa no terminal. Não iniciar um
+worker OpenCode independente para o mesmo projeto.
+
+Os dois agentes compartilham o mesmo workspace, `control-plane/career.db`,
+`.career-state/` e `outputs/`. Evite executar tarefas longas e concorrentes nos
+dois bots ao mesmo tempo; runs celulares já são serializadas pelo lease do
+workspace.
+
+O agente continua seguindo `AGENTS.md`, `opencode.json` e as skills canônicas
+do projeto. Esta decisão troca a interface/runtime ativo; não relaxa gates de
+qualidade nem autoriza criar skills fora de `.agents/skills/`.
+
 ## Governança das skills
 
 Fonte canônica de manutenção: `.agents/skills/{skill}/SKILL.md`.
@@ -73,7 +108,9 @@ Regras de progressao para agentes locais:
 | "Avalie a vaga em <URL>" / "analise a postagem" / extrair vaga de post quando a URL for `linkedin.com/feed/update/...`, `linkedin.com/posts/...` ou `linkedin.com/pulse/...` | `intake-orchestrator` → `career-fit-analysis` |
 | Gerar CV / currículo / adaptar CV | `intake-orchestrator` se a vaga ainda não estiver ativa → `career-fit-analysis` → `cv-generator` |
 | CV geral / currículo geral / CV para sites de emprego / LinkedIn para busca ativa / competências gerais | `general-cv-optimizer` |
-| Pitch / FERAS / "me fale sobre você" / resumo Gupy | `career-fit-analysis` → `feras-pitch` |
+| Área / Especialização / Nível Hierárquico em formulário de candidatura (Pandapé, Gupy, portal equivalente) / "qual área usar nessa experiência" | `especializacao-area-cadastro` (somente depois do CV criado) |
+| Pitch / FERAS / "me fale sobre você" / "Sobre" do LinkedIn | `career-fit-analysis` → `feras-pitch` |
+| Apresentação Gupy / resumo Gupy / "Sobre você" no portal / pergunta comportamental do Gupy | `career-fit-analysis` → `apresentacao-gupy` |
 | Carta de apresentação / cover letter | `career-fit-analysis` → `cover-letter` |
 | Habilidades Mercado Livre / habilidades Gupy / resumo ATS / aplicar pelo sistema | `career-fit-analysis` → `habilidades-chave` |
 | Mensagem LinkedIn / networking / contato recrutador | `networking-message` |
@@ -297,7 +334,9 @@ Regra global para CV em DOCX:
 - o `english_editorial_guard` bloqueia traduções literais e narrativa autobiográfica recorrente antes do DOCX; corrigir a fonte canônica e regenerar, sem editar o DOCX manualmente para contornar o gate
 - CV de vaga em português não usa sufixo `_en` e texto visível em português
 - em nenhum CV é permitido juntar experiências, cargos, promoções, fases ou escopos em uma única entrada; se houver limite de espaço, selecionar experiências separadas por aderência, nunca consolidar
-- depois da seleção por aderência, preencher até 8 experiências quando necessário para cobrir lacunas profissionais superiores a 36 meses; priorizar a experiência canônica que fecha o intervalo sem remover experiências aderentes ou inventar cobertura
+- o bloco fundamental do CV é a experiência mais recente, WeHandle, iFood Diretor, iFood Head e VivaReal, com deduplicação; uma experiência futura mais recente entra sem remover WeHandle
+- experiências fora do bloco fundamental, como Renault, só entram quando diretamente sustentadas pelo FIT_MAP; depois disso, preencher cronologicamente gaps superiores a 24 meses até a âncora relevante mais antiga
+- na compressão para oito, preservar o bloco fundamental, remover primeiro pontes opcionais e experiências menos relevantes e aceitar gap residual de até 24 meses; ganho claro de narrativa/progressão pode superar aderência ligeiramente maior sem autorizar experiência antiga sem relação defensável
 - `register_keywords.py --cv` deve rodar sobre o artefato final em `outputs/` antes do `review_output.py`
 - se `review_output.py` falhar, não for executado, ou retornar `approved_for_delivery=false`, a entrega do CV conta como incompleta
 - o gate do CV usa blockers e warnings: blockers impedem entrega; warnings não impedem entrega sozinhos
@@ -351,6 +390,27 @@ Regra global para CV geral:
 - clusters aceitos: `operacoes_supply_logistica`, `planejamento_sop_capacity`, `transformacao_eficiencia`, `cx_saas_operations`, `product_revenue_business_ops`
 - DOCX geral final continua sujeito ao gate objetivo de aprovação antes da entrega
 
+## Área / Especialização / Nível por experiência — catálogo de cadastro
+
+Skill: `.agents/skills/especializacao-area-cadastro/SKILL.md`.
+Script: `scripts/area_especializacao_catalog.py`.
+Dados: `references/taxonomia_pandape.json` (opções do portal) e
+`references/experiencias_area_especializacao.json` (catálogo por `experience_id`).
+
+```bash
+npm run areaesp:resolve -- --application-id "<id>"
+npm run areaesp:add -- --application-id "<id>" --experience-id "<experience_id>" --area "<Área>" --especializacao "<Especialização>" --nivel "<Nível>" --notes "<motivo>"
+npm run areaesp:validate
+npm run areaesp:render
+```
+
+Regra operacional:
+- a skill só roda depois que o CV da candidatura existe (`cv_content.json` + DOCX em `outputs/`); sem isso, bloquear e voltar ao `cv-generator`
+- o catálogo é estável por `experience_id`: experiência já catalogada mantém sempre os mesmos valores
+- `--update` só é aceito para corrigir erro comprovado, com motivo em `--notes`
+- experiência nova só entra se existir no `cv_content` da candidatura informada
+- preencher formulário externo e enviar candidatura continuam ações manuais; a skill devolve os valores prontos
+
 ## Gmail draft — comandos exatos
 
 ```bash
@@ -364,10 +424,13 @@ Regra global para drafts de email:
 - toda tarefa de email por Gmail usa `self-email-draft`
 - o remetente é sempre a conta Gmail autenticada pelo OAuth local; nunca perguntar email de envio/remetente
 - para email de candidatura, usar os templates Multinacional ou Startup definidos em `.agents/skills/self-email-draft/SKILL.md`
-- antes de criar draft real, revisar ortografia/fluidez, remover termos internos ou canônicos, e exibir destino, assunto, corpo completo e anexos validados
-- `scripts/review_email_text.py` deve passar antes do preview aprovado e antes do draft real
-- só executar `create_gmail_draft.py` sem `--dry-run` depois de aprovação explícita do usuário
+- revisar ortografia/fluidez, remover termos internos ou canônicos, e validar destino, assunto, corpo e anexos antes de abrir o rascunho
+- `scripts/review_email_text.py` deve passar antes de criar o rascunho e antes de qualquer envio
+- criar o rascunho real no Gmail por padrão, sem pedir aprovação prévia no chat: o rascunho é a superfície de revisão do usuário
+- depois de criar o rascunho, informar ID/link, destino, assunto e anexos, e pedir apenas a decisão de envio
+- aprovação explícita do usuário é exigida exclusivamente para **enviar**; o rascunho não é efeito externo irreversível
 - nunca enviar email automaticamente
+- no modo Harness/celular com aprovação persistida, a política de aprovação do supervisor continua valendo para a criação do rascunho
 
 ## Notion — comandos exatos
 
@@ -385,6 +448,8 @@ npm run notion:memory:sync -- --refresh full                 # full sync remoto 
 npm run notion:create-current                                # cria página a partir do FIT_MAP ativo
 python3 scripts/notion_sync.py create-description-record --job-description <arquivo.md> --company "<empresa>" --role "<cargo>" --source-url "<url>" --dry-run
 python3 scripts/notion_sync.py update-description-record <id_unico> --job-description <arquivo.md> --source-url "<url>" --dry-run
+python3 scripts/notion_sync.py attach-file <id_unico> --file <arquivo> --property "<campo files>" --dry-run
+python3 scripts/notion_sync.py attach-file <id_unico> --file <arquivo> --property "<campo files>"
 python3 scripts/notion_sync.py read-page <page_id> --save     # ler página específica
 npm run notion:prepare-page -- <page_id>                     # transformar uma página existente em entrada formal para análise
 npm run notion:update-page-current -- <page_id> --dry-run    # prévia da atualização da mesma página com o FIT_MAP ativo
@@ -731,7 +796,7 @@ Regras operacionais:
 - `cover-letter-agent` usa `.career-state/applications_v2/<id>/derived/cover_letter_input_pack.json` como contexto primário e persiste primeiro `.md`; PDF/entrega vêm depois, se pedidos
 - `feras-agent` usa `.career-state/applications_v2/<id>/derived/feras_input_pack.json` como contexto primário e persiste primeiro o artefato local em `outputs/`
 - `notion-agent` sempre prepara dry-run primeiro e grava a pending action; a escrita real pode ser executada automaticamente pelo harness quando a policy `harness.approvals.notion_write=explicit_request` estiver ativa e o pedido do usuário já autorizar a escrita
-- `email-agent` só cria draft real após aprovação explícita do usuário; nunca envia email
+- `email-agent` no modo Harness/celular só cria draft real após aprovação persistida do supervisor; na sessão direta, cria o rascunho por padrão após a revisão textual e pede apenas a decisão de envio; nunca envia email
 - `linkedin-agent` usa apenas scripts locais autenticados; nunca browser/web_search genérico
 - todo request especialista deve trazer `Operational Rules`; se o agente ler o request e ignorar essas regras, tratar como execução parcial/stall
 - `fit-map-agent`: se o draft tiver placeholders, deve editar o arquivo; não pode imprimir template bruto nem pedir ao usuário para preencher
@@ -741,7 +806,7 @@ Regras operacionais:
 - quando o usuário pedir `avalie/análise a vaga <número>` após listar vagas salvas do LinkedIn, resolver a URL em `inbox/linkedin_saved_jobs.json`, executar `npm run intake:linkedin-job -- --url "<url>"` e continuar imediatamente até o FIT_MAP final; não pedir nova confirmação para "prosseguir"
 - `cv-agent`: não pode entregar apenas texto; deve produzir DOCX em `outputs/`, validar DOCX e rodar `cv:deliver` no artefato final quando a entrega OneDrive/rclone estiver configurada
 - `notion-agent`: deve bloquear mismatch, template vazio sem descrição local ou mojibake; se a policy local não autorizar autoexecução, a escrita real continua proibida sem aprovação explícita depois do dry-run
-- `email-agent`: deve rodar revisão textual antes do preview e só criar draft real após aprovação explícita; nunca pergunta remetente
+- `email-agent`: deve rodar revisão textual antes de abrir o rascunho, validar destino, assunto, corpo e anexos, criar o rascunho por padrão na sessão direta e pedir apenas a decisão de envio; nunca pergunta remetente e nunca envia automaticamente
 - `linkedin-agent`: deve persistir a descrição e confirmar `active_intake`; se a sessão expirar, usa `linkedin:auth`, não navegador/busca genérica
 - criação de arquivos temporários na raiz como `gen_*.py`, `generate_*fitmap*.py`, `create_draft.py`, `create_drafi.py` ou `tmp_*.py` é bloqueio operacional
 
