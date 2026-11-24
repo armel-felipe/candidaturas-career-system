@@ -118,7 +118,7 @@ if len(selected_ids) < 5:
 
 - [x] **Step 2: Make company-and-role matching unambiguous**
 
-When `experiencia_alvo` contains company and role, require role compatibility, accepting simple bilingual role equivalents already present in the text (for example, `S&OP Coordinator` and `Coordenador de S&OP`). Preserve company-only matching when the target contains only a company.
+When `experiencia_alvo` contains company and role, require role compatibility, accepting simple bilingual role equivalents already present in the text (for example, `S&OP and Production Planning Coordinator` and `Coordenador de S&OP e Planejamento de Produção`). Preserve company-only matching when the target contains only a company.
 
 - [x] **Step 3: Make summary support rank target coverage first**
 

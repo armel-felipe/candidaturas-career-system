@@ -1,7 +1,9 @@
 # Runtime unification — Phase 8 observation status
 
-Status: Phase 8 cutover applied to both active bots; observation window is
-open. JSON compatibility data remains preserved and is not yet archived.
+Status: Phase 8 cutover applied to both active bots; observation window was
+closed on 2026-09-05. JSON compatibility data is intentionally preserved as a
+read-only/export and rollback layer; it is not a runtime authority and is not
+archived or deleted.
 
 ## Delivered
 
@@ -70,6 +72,17 @@ open. JSON compatibility data remains preserved and is not yet archived.
   `applications:resolve`, `applications:reconcile` and `applications:artifact`.
 - The Notion intake adapter was corrected to prefer explicit company/role
   properties, and intake now records the `job_description_saved` receipt.
+- Observation closure evidence: `./scripts/python.sh
+  scripts/persistence_inventory.py` completed with `25,859` JSON files
+  inventoried, `190` root/application divergence observations and `2` Hermes
+  services; `npm run runtime:diagnose` completed successfully and wrote
+  `outputs/_tmp/runtime_diagnosis.json`.
+- The closure regression set (`test_sqlite_only_mode`,
+  `test_application_projection`, `test_persistence_inventory`,
+  `test_runtime_verifier`, `test_persistence_backup` and
+  `test_intake_sqlite_scope`) passed `46` tests. The compatibility JSONs remain
+  available for rollback/export, while SQLite-only tests prove they cannot
+  satisfy or alter the canonical projection.
 
 ## Post-cutover corrections
 
@@ -106,7 +119,8 @@ open. JSON compatibility data remains preserved and is not yet archived.
 - [x] Deployed-container canary for `vagas_bot_02` passed before bot 01.
 - [x] Deployed-container canary for `vagas_bot_01` passed after bot 02.
 
-The remaining item is controlled observation, not missing code or test
-coverage. The CLI flag `--mode live` remains a guarded preflight and was not
-used to submit anything externally. Keep the JSON backup/export layer during
-the observation window; archive it only after the window is explicitly closed.
+The controlled observation window is closed. The CLI flag `--mode live` remains
+a guarded preflight and was not used to submit anything externally. The JSON
+compatibility layer is intentionally preserved in place for rollback/export;
+`sqlite_only` remains the only runtime authority and no JSON file was deleted or
+moved.

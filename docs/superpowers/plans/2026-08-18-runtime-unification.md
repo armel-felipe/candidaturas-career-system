@@ -539,7 +539,7 @@ npm run runtime:verify -- --strict
 - [x] **Step 2: Executar e confirmar as referências obsoletas existentes.**
 - [x] **Step 3: Atualizar documentação com o runtime raiz, SQLite, recuperação e pós-processamento.**
 - [x] **Step 4: Executar testes de documentação e o verificador estrito final.**
-- [ ] **Step 5: Marcar JSONs legados como arquivados somente após o período de observação e registrar a decisão no status.**
+- [x] **Step 5: Encerrar o período de observação e registrar a decisão sobre os JSONs legados no status.** A decisão de 2026-09-05 é preservá-los nos caminhos atuais para rollback/exportação; `sqlite_only` não os lê como autoridade e nenhum arquivo foi apagado ou movido.
 
 ## Matriz de verificação do diagnóstico
 

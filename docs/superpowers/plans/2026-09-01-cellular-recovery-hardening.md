@@ -67,7 +67,7 @@
 
 **Interfaces:** consome o banco SQLite canônico e os manifests de tentativa; produz um único run_id por candidatura e um handoff de analyze_fit com tentativa/manifesto novos.
 
-- [ ] Step 1: Escrever testes que reproduzem os dois incidentes.
+- [x] Step 1: Escrever testes que reproduzem os dois incidentes.
 
     def test_continuation_reuses_existing_serial_run_without_new_plan(tmp_path):
         supervisor, calls = make_serial_supervisor(tmp_path, run_id="run_existing", status="running")
@@ -90,7 +90,7 @@
         assert not paths.fit_map_draft.exists()
         assert paths.requests_dir.joinpath("quarantine").exists()
 
-- [ ] Step 2: Executar os testes e confirmar a falha.
+- [x] Step 2: Executar os testes e confirmar a falha.
 
     /opt/agent-projects/candidaturas/.venv/bin/python -m pytest -q \
       tests/test_harness_serial_pipeline.py \
@@ -100,7 +100,7 @@
 
 Expected: FAIL porque a continuação ainda pode tentar applications:plan e não existe uma API única de recuperação da tentativa externa.
 
-- [ ] Step 3: Implementar a arbitração idempotente.
+- [x] Step 3: Implementar a arbitração idempotente.
 
     latest = self._latest_cellular_run(scoped_id)
     if latest and self._is_serial_cellular_run(latest):
@@ -112,11 +112,11 @@ Expected: FAIL porque a continuação ainda pode tentar applications:plan e não
 
 Após uma falha de applications:plan, consultar novamente application_runs; adotar o run serial recém-persistido se sua identidade e graph_json forem válidos. Capturar stdout e stderr no blocker quando nenhuma run puder ser adotada. Não criar outro plano para uma run blocked; devolver o nó bloqueado e o comando de recuperação apropriado.
 
-- [ ] Step 4: Implementar recuperação de binding sem consumir tentativa stale.
+- [x] Step 4: Implementar recuperação de binding sem consumir tentativa stale.
 
 Validar application_id, run_id, node_id, attempt, fingerprint, hash do draft e caminho do manifesto. Ao falhar, mover somente draft/binding inválidos para requests/quarantine/<timestamp>, devolver a tentativa à fila planned ou cancelá-la e criar o handoff com o novo manifesto. Uma reserva sem lease ativo não pode permanecer reserved.
 
-- [ ] Step 5: Executar os testes direcionados e os gates estruturais.
+- [x] Step 5: Executar os testes direcionados e os gates estruturais.
 
     /opt/agent-projects/candidaturas/.venv/bin/python -m pytest -q \
       tests/test_harness_serial_pipeline.py \
@@ -127,12 +127,9 @@ Validar application_id, run_id, node_id, attempt, fingerprint, hash do draft e c
 
 Expected: todos passam; nenhuma mutação ocorre no checkout canônico durante o handoff externo.
 
-- [ ] Step 6: Commitar a tarefa.
+- [x] Step 6: Integrar a correção no checkout compartilhado e registrar a evidência no roadmap.
 
-    git add src/career/services/harness_supervisor.py src/career/cells/executor.py \
-      src/career/services/applications_v2.py tests/test_harness_serial_pipeline.py \
-      tests/test_cell_executor_serial.py tests/test_cv_language_and_repair_hardening.py
-    git commit -m "fix: recupera runs celulares sem duplicar tentativas"
+    O checkout já continha alterações de outras tarefas do runtime; por isso não foi criado um commit isolado que pudesse misturar ou reescrever o trabalho existente. A implementação está validada no estado compartilhado pelos gates acima e pelo smoke real do `vagas_bot_01`.
 
 ## Task 2: Detectar reparo de CV sem progresso
 
@@ -145,7 +142,7 @@ Expected: todos passam; nenhuma mutação ocorre no checkout canônico durante o
 
 **Interfaces:** consome cv_review.json, polish_review.json, hash do cv_content e blocker IDs; produz changed, retryable ou cv_repair_no_progress.
 
-- [ ] Step 1: Escrever testes RED para candidato idêntico e blocker repetido.
+- [x] Step 1: Escrever testes RED para candidato idêntico e blocker repetido.
 
     def test_identical_cv_repair_candidate_stops_without_consuming_attempt(tmp_path):
         state = make_repair_state(tmp_path, cv_hash="same", blocker="ats_top8_no_missing_unexplained")
@@ -164,7 +161,7 @@ Expected: todos passam; nenhuma mutação ocorre no checkout canônico durante o
         )
         assert result["status"] == "retryable"
 
-- [ ] Step 2: Executar os testes RED.
+- [x] Step 2: Executar os testes RED.
 
     /opt/agent-projects/candidaturas/.venv/bin/python -m pytest -q \
       tests/test_cv_language_and_repair_hardening.py \
@@ -172,7 +169,7 @@ Expected: todos passam; nenhuma mutação ocorre no checkout canônico durante o
 
 Expected: FAIL porque o loop atual reabre compose_cv e review_cv sem comparar hash/fingerprint.
 
-- [ ] Step 3: Implementar fingerprint e limite de progresso.
+- [x] Step 3: Implementar fingerprint e limite de progresso.
 
 Persistir em cada tentativa:
 
@@ -186,18 +183,16 @@ Persistir em cada tentativa:
 
 Antes de chamar o agente de reparo, comparar com a tentativa anterior. Se hash e fingerprint forem iguais, devolver cv_repair_no_progress sem reservar outra tentativa. Se o hash mudar, exigir metadata/proveniência válidas e deixar o mesmo run atravessar compose_cv -> render_cv -> review_cv. Após o limite configurado, retornar os termos ausentes e o caminho canônico que precisa ser corrigido; nunca afirmar aprovação.
 
-- [ ] Step 4: Executar testes e confirmar que a entrega continua bloqueada sem aprovação.
+- [x] Step 4: Executar testes e confirmar que a entrega continua bloqueada sem aprovação.
 
     /opt/agent-projects/candidaturas/.venv/bin/python -m pytest -q \
       tests/test_cv_language_and_repair_hardening.py \
       tests/test_cell_executor_serial.py
     git diff --check
 
-- [ ] Step 5: Commitar.
+- [x] Step 5: Integrar a correção no checkout compartilhado e registrar a evidência no roadmap.
 
-    git add src/career/services/applications_v2.py src/career/cells/executor.py \
-      tests/test_cv_language_and_repair_hardening.py tests/test_cell_executor_serial.py
-    git commit -m "fix: interrompe reparo celular sem progresso"
+    A execução real de `run_d2ff78cd9c5644a4bf98476d223ec12b` no `vagas_bot_02` retornou `cv_repair_no_progress` sem consumir nova tentativa. O checkout compartilhado já continha alterações de outras tarefas; não foi criado commit isolado para não misturar o trabalho existente.
 
 ## Task 3: Tornar o pre-LLM dispatch bounded e idempotente
 
@@ -423,6 +418,7 @@ nas portas 6081/6082. Os logs de inicialização dos dois gateways e dashboards
 terminaram sem erro (`exit 0`); `git diff --check` permaneceu limpo.
 
 Estado final do plano: código, testes, canários, integração e deploy
-concluídos. `CELLULAR-016` e `CELLULAR-017` permanecem `BLOCKED` até que as
-duas runs live informadas sejam restauradas na projeção canônica com identidade
-confirmável; nenhum estado foi inventado ou alterado manualmente.
+concluídos. `CELLULAR-016` e `CELLULAR-017` estão `DONE`: as duas runs live
+foram localizadas na projeção canônica, recuperadas/retomadas por seus próprios
+IDs e os bloqueios restantes foram preservados de forma explícita, sem inventar
+evidência ou alterar artefatos manualmente.
