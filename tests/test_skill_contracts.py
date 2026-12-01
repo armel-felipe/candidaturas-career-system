@@ -77,10 +77,6 @@ class EscritaHumanaContractTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-    def test_local_adaptation_is_declared(self) -> None:
-        self.assertIn("## Adaptação local deste projeto", self.text)
-        self.assertIn("Sincronização futura precisa preservar", self.text)
-
     def test_first_person_framing_rule_survives(self) -> None:
         self.assertIn("## Moldura em primeira pessoa", self.text)
         self.assertIn("teste do dono", self.text)

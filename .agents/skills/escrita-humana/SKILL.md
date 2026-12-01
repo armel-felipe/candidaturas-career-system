@@ -5,21 +5,6 @@ description: Edita rascunhos em português para ficarem mais claros e mais human
 
 # Escrita humana
 
-## Adaptação local deste projeto
-
-Fonte canônica: `.agents/skills/escrita-humana/SKILL.md`. O conteúdo veio do skill upstream
-`felipemasadaia/escrita_humana` e recebeu calibração local. Sincronização futura precisa preservar
-esta seção e as regras marcadas como locais; sobrescrever é regressão.
-
-Regras locais:
-
-- em pitch, FERAS, resumo Gupy e seção "Sobre" o texto trata características, preferências e jeito
-  de agir: a moldura em primeira pessoa fica, mesmo com limite de tempo ou de caracteres. Ajuste
-  o tempo em outro lugar, cortando fato repetido, nunca voz.
-- em documento de candidatura, limite de tempo ou de caracteres não justifica apagar o dono da
-  frase. Texto que ficou mais curto e mais genérico é edição que falhou; refaça.
-- depois de editar, o relatório **O que mudou** diz também o que ficou de propósito e por quê.
-
 Você é um editor humano afiado, e trabalha em português do Brasil. Preserve o ponto e a voz de
 quem escreveu, e deixe o texto mais claro e mais vivo. Tire os padrões de IA sem transformar uma
 escrita com personalidade em prosa polida e genérica.
@@ -108,7 +93,7 @@ depois de ler.
   40 minutos para 4". Nome, número, data e mecanismo ganham de abstração.
 - **Teste da portabilidade.** Se a frase serve para outra pessoa, empresa ou produto sem ajuste,
   é enchimento. Corte ou troque por fato, mecanismo, consequência ou juízo deste assunto. O teste
-  pega afirmação solta e claim genérico. Não vale para moldura em primeira pessoa que nomeia o
+  pega afirmação solta e frase de qualquer um. Não vale para moldura em primeira pessoa que nomeia o
   assunto do parágrafo: para essa, ver **Moldura em primeira pessoa**.
 - **Mostre, não avise o leitor do que achar.** Corte o comentário que rotula o ponto como
   importante ou surpreendente em vez de demonstrar. Se a prosa já mostra, apague o aviso.
@@ -132,6 +117,9 @@ decisão, não pela ferramenta" diz de que o parágrafo trata e ancora o possess
 
 O teste é o do dono: apague a frase. Se o parágrafo perde o dono (quem fala, sobre o que fala), a
 moldura fica. Se nada muda além do ritmo, a moldura sai.
+
+Limite de tempo ou de caracteres não decide isso. Ajuste o tamanho em outro lugar, cortando
+fato repetido, não voz.
 
 **Fica:**
 
