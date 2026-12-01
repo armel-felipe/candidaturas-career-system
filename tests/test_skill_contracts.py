@@ -69,5 +69,39 @@ class ProcesseAVagaContractTests(unittest.TestCase):
             self.assertNotIn("Use `.career-state/fit_map.json` como FIT_MAP ativo", text)
 
 
+class EscritaHumanaContractTests(unittest.TestCase):
+    """Protege a calibração local que impede corte de voz em texto de candidatura."""
+
+    def setUp(self) -> None:
+        self.text = (ROOT / ".agents/skills/escrita-humana/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+
+    def test_local_adaptation_is_declared(self) -> None:
+        self.assertIn("## Adaptação local deste projeto", self.text)
+        self.assertIn("Sincronização futura precisa preservar", self.text)
+
+    def test_first_person_framing_rule_survives(self) -> None:
+        self.assertIn("## Moldura em primeira pessoa", self.text)
+        self.assertIn("teste do dono", self.text)
+        self.assertIn(
+            "Meu jeito de trabalhar começa pela decisão, não pela ferramenta",
+            self.text,
+        )
+
+    def test_principles_do_not_reward_blind_shortening(self) -> None:
+        self.assertIn("Menor edição que preserva a voz", self.text)
+        self.assertIn("Empobrecer, não editar".casefold(), self.text.casefold())
+        self.assertIn(
+            "Imite o critério, não o tamanho do",
+            self.text,
+        )
+
+    def test_checklist_has_framing_items(self) -> None:
+        self.assertIn("**Moldura e proporção do corte**", self.text)
+        self.assertIn("37.", self.text)
+        self.assertIn("39.", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

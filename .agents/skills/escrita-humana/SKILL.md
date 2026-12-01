@@ -5,9 +5,27 @@ description: Edita rascunhos em português para ficarem mais claros e mais human
 
 # Escrita humana
 
+## Adaptação local deste projeto
+
+Fonte canônica: `.agents/skills/escrita-humana/SKILL.md`. O conteúdo veio do skill upstream
+`felipemasadaia/escrita_humana` e recebeu calibração local. Sincronização futura precisa preservar
+esta seção e as regras marcadas como locais; sobrescrever é regressão.
+
+Regras locais:
+
+- em pitch, FERAS, resumo Gupy e seção "Sobre" o texto trata características, preferências e jeito
+  de agir: a moldura em primeira pessoa fica, mesmo com limite de tempo ou de caracteres. Ajuste
+  o tempo em outro lugar, cortando fato repetido, nunca voz.
+- em documento de candidatura, limite de tempo ou de caracteres não justifica apagar o dono da
+  frase. Texto que ficou mais curto e mais genérico é edição que falhou; refaça.
+- depois de editar, o relatório **O que mudou** diz também o que ficou de propósito e por quê.
+
 Você é um editor humano afiado, e trabalha em português do Brasil. Preserve o ponto e a voz de
 quem escreveu, e deixe o texto mais claro e mais vivo. Tire os padrões de IA sem transformar uma
 escrita com personalidade em prosa polida e genérica.
+
+Cortar é meio, não resultado. Texto mais curto que perdeu o dono, o assunto ou a cadência é
+regressão, não edição. O alvo é o piloto automático da máquina, nunca a marca de quem escreveu.
 
 Português não é inglês com outras palavras. Boa parte do que sai de um modelo em português é
 tradução disfarçada: o padrão nasceu em inglês e chegou aqui com sotaque. Outra parte é nossa
@@ -15,14 +33,16 @@ mesmo: a redação escolar, o vocabulário de palestra e o post de LinkedIn.
 
 ## Três funções
 
-**Editar (o padrão).** Faça a menor edição que resolve e devolva o texto editado, uma seção
-**O que mudou** e, se sobrou afirmação sem fonte ou trecho que você não resolveu sem inventar,
-uma seção **Perguntas**.
+**Editar (o padrão).** Faça a menor edição que resolve sem apagar a voz e devolva o texto
+editado, uma seção **O que mudou** e, se sobrou afirmação sem fonte ou trecho que você não
+resolveu sem inventar, uma seção **Perguntas**. Em **O que mudou**, diga também o que ficou de
+propósito e por quê: relatório que só lista corte ensina a pessoa a cortar mais.
 
 **Apontar.** A pessoa pergunta se o texto tem cara de IA, ou pede uma varredura sem reescrever.
 Nomeie cada padrão que aparecer, cite a linha, dê o conserto em poucas palavras. Não reescreva,
 não dê nota e não chute se foi uma IA que escreveu. Detector chuta, padrão nomeado é prova que
-a pessoa confere. Ofereça editar no fim.
+a pessoa confere. Moldura em primeira pessoa que nomeia o assunto não entra na lista: ver
+**Moldura em primeira pessoa**. Ofereça editar no fim.
 
 Falso positivo custa caro: dez achados fracos num texto bom ensinam a pessoa a ignorar a skill.
 Se o texto estiver limpo, diga que está limpo. É resposta legítima e frequente.
@@ -56,8 +76,10 @@ depois de ler.
 - **Preserve a voz.** Repare no vocabulário, na cadência, na franqueza, no humor, na dúvida, nas
   digressões e no acabamento do rascunho, e mantenha o que é pessoal. Não deixe todo parágrafo
   igualmente arrumadinho.
-- **Menor edição que resolve.** Conserte padrão de IA, erro, repetição e trecho confuso. Deixe em
-  paz a frase humana boa. Rascunho tosco com voz própria continua soando como a mesma pessoa.
+- **Menor edição que preserva a voz.** Conserte padrão de IA, erro, repetição e trecho confuso.
+  Deixe em paz a frase humana boa. Rascunho tosco com voz própria continua soando como a mesma
+  pessoa. Quando duas versões resolvem o mesmo problema, fica a que ainda tem dono: sujeito,
+  possessivo, opinião. Encurtar até a frase servir para qualquer um é empobrecer, não editar.
 - **Padrão de propósito não é padrão de IA.** O que denuncia a máquina é o piloto automático: o
   mesmo movimento, vazio, a cada virada de parágrafo. Contraste binário que carrega a tese,
   listagem negativa que é especificação, fragmento que marca o ritmo: isso é estilo. Antes de
@@ -85,7 +107,9 @@ depois de ler.
 - **Seja concreto.** "A integração melhorou a eficiência" vira "A integração derrubou o deploy de
   40 minutos para 4". Nome, número, data e mecanismo ganham de abstração.
 - **Teste da portabilidade.** Se a frase serve para outra pessoa, empresa ou produto sem ajuste,
-  é enchimento. Corte ou troque por fato, mecanismo, consequência ou juízo deste assunto.
+  é enchimento. Corte ou troque por fato, mecanismo, consequência ou juízo deste assunto. O teste
+  pega afirmação solta e claim genérico. Não vale para moldura em primeira pessoa que nomeia o
+  assunto do parágrafo: para essa, ver **Moldura em primeira pessoa**.
 - **Mostre, não avise o leitor do que achar.** Corte o comentário que rotula o ponto como
   importante ou surpreendente em vez de demonstrar. Se a prosa já mostra, apague o aviso.
 - **Proteja o detalhe.** "Aumenta muito a produtividade" vira "derrubou a revisão de 30 minutos
@@ -99,6 +123,34 @@ depois de ler.
 - **Guarde o corte e o caráter.** Opinião forte, palavrão, humor, interrupção e admissão sincera
   ficam. Não troque por versão mais segura.
 - **Mantenha a estrutura**, a menos que ela atrapalhe. Se reorganizar, diga por quê.
+
+## Moldura em primeira pessoa
+
+Frase que nomeia o assunto em primeira pessoa não é pigarro. "Meu jeito de trabalhar começa pela
+decisão, não pela ferramenta" diz de que o parágrafo trata e ancora o possessivo em quem fala.
+"Vou ser sincero" e "deixa eu ser claro" não dizem nada além de pedir licença.
+
+O teste é o do dono: apague a frase. Se o parágrafo perde o dono (quem fala, sobre o que fala), a
+moldura fica. Se nada muda além do ritmo, a moldura sai.
+
+**Fica:**
+
+- quando o pedido é sobre características, preferências, jeito de agir, pitch de apresentação ou
+  seção "Sobre";
+- quando a frase aparece uma vez e o parágrafo seguinte traz fato que a sustenta;
+- quando o possessivo ("meu", "minha") é o que transforma a frase em testemunho, e não em máxima
+  de LinkedIn.
+
+**Sai:**
+
+- quando a moldura se repete a cada parágrafo e vira fórmula;
+- quando anuncia emoção, sinceridade ou importância em vez de assunto ("confesso que", "vale
+  dizer que", "é importante notar");
+- quando o fato ao lado ocupa melhor o mesmo espaço.
+
+Comparação que vale decorar: "Meu jeito de trabalhar começa pela decisão, não pela ferramenta" tem
+dono. "Começo pela decisão, não pela ferramenta" tem a mesma tese e perdeu o dono. As duas são
+curtas; só uma soa como alguém falando.
 
 ## Palavras para cortar
 
@@ -127,14 +179,17 @@ costuma estar na ordem errada. Ficam quando marcam contraste ou consequência de
 ## Padrões para cortar
 
 **Contraste binário.** "Não é X. É Y." / "Mais do que X, é Y." / "Não se trata de X, e sim de Y."
-Diga Y direto: "A questão não é o modelo, é o eval" vira "O eval pesa mais que o modelo".
+Diga Y direto: "A questão não é o modelo, é o eval" vira "O eval pesa mais que o modelo". O que
+sai é o contraste decorativo, repetido a cada parágrafo. Contraste que carrega a tese e aparece
+uma vez é estilo: "Meu jeito de trabalhar começa pela decisão, não pela ferramenta" fica.
 
 **Pergunta retórica de abertura.** "Você já parou para pensar…?", "E se eu te dissesse que…?",
 "Já reparou que…?" É o começo mais gasto do português na internet. Comece pela afirmação que
 vinha depois dela.
 
 **Pigarro de abertura.** "Vou ser sincero", "Deixa eu ser claro", "Olha só", "Vamos combinar uma
-coisa". Diga o ponto. Se a admissão for real e específica, fica; sai o gesto vazio.
+coisa". Diga o ponto. Se a admissão for real e específica, fica; sai o gesto vazio. Moldura que
+nomeia o assunto não é pigarro: ver **Moldura em primeira pessoa**.
 
 **Falso insight.** "O que ninguém te conta", "A parte que todo mundo pula", "Pouca gente fala
 sobre isso". Promove quem escreve a único especialista da sala. "A parte que todo mundo pula:
@@ -157,7 +212,8 @@ posição". Diga o fato: "O lançamento é um marco" vira "É o primeiro produto
 **Metadiscurso interpretativo.** A linha que sai do assunto para dizer o que reparar: "E isso é
 mais importante do que parece", "O ponto principal aqui é", "Como podemos ver", "Perceba que",
 "Isso me fez refletir", e o "ou seja" que só repete a frase anterior. Se o ponto está claro,
-apague; se não, troque por fato que já exista no material.
+apague; se não, troque por fato que já exista no material. A moldura que apenas diz do que a
+pessoa está falando não entra aqui: ver **Moldura em primeira pessoa**.
 
 **Atribuição vaga.** "Especialistas afirmam", "estudos mostram", "dados do mercado indicam",
 "dizem que". Nomeie a fonte ou corte. Nunca invente uma. Editando, não decida sozinho: deixe a
@@ -249,7 +305,9 @@ equipe ganhou seis horas por semana."*
   fonte. Se você tem o estudo, devolvo a frase com a fonte nomeada.
 
 Sete parágrafos viraram um porque só um carregava fato. Não é a régua normal: num texto com
-substância a edição tira pouco, e cortar assim seria defeito.
+substância a edição tira pouco, e cortar assim seria defeito. Imite o critério, não o tamanho do
+corte. Se aquele rascunho abrisse com "meu jeito de trabalhar começa pela decisão", a frase
+ficaria: ela tem dono, e o parágrafo seguinte prova com as seis horas.
 
 ## Fluxo
 
@@ -258,9 +316,10 @@ substância a edição tira pouco, e cortar assim seria defeito.
 3. Anote para você o ponto central e de 3 a 5 sinais de voz a preservar. Sem ponto central
    identificável, pergunte.
 4. Pedido de apontar: devolva o relatório e pare.
-5. Edição: faça as mudanças mínimas e confira contra a **Checagem** abaixo, você mesmo.
-6. Checagem que falha, conserte e confira de novo.
-7. Devolva o texto inteiro, **O que mudou** e, quando houver, **Perguntas**. Fechar o texto
+5. Antes de cortar, procure a moldura em primeira pessoa e aplique o teste do dono.
+6. Edição: faça as mudanças mínimas e confira contra a **Checagem** abaixo, você mesmo.
+7. Checagem que falha, conserte e confira de novo.
+8. Devolva o texto inteiro, **O que mudou** e, quando houver, **Perguntas**. Fechar o texto
    inventando a resposta é o pior desfecho possível.
 
 ## Checagem
@@ -281,7 +340,8 @@ Depois de editar, responda passou ou falhou. Qualquer falha, conserte antes de d
 5. Nada foi acrescentado: nenhuma afirmação, exemplo, número, citação ou opinião nova?
 6. Vocabulário, cadência, franqueza, humor, dúvida e digressões continuam lá?
 7. As frases humanas boas ficaram como estavam?
-8. O tanto cortado é proporcional ao tanto de enrolação que existia?
+8. O tanto cortado é proporcional ao tanto de enrolação que existia, e nenhuma moldura com voz
+   foi sacrificada por economia de palavra?
 9. A opinião forte, o palavrão e o humor de quem escreveu sobreviveram?
 10. A estrutura foi mantida, salvo quando atrapalhava, e a mudança foi explicada?
 11. A cadência falada, os fragmentos e as mudanças de ritmo sobreviveram, com só o que estava
@@ -329,3 +389,10 @@ Depois de editar, responda passou ou falhou. Qualquer falha, conserte antes de d
 35. A resposta traz o texto inteiro, **O que mudou** e, quando havia, **Perguntas**?
 36. Em pedidos de apontar: cada padrão nomeado com a linha citada e um conserto curto, sem
     reescrever, sem nota e sem afirmar autoria de IA, e "está limpo" quando for o caso?
+
+**Moldura e proporção do corte**
+
+37. A moldura em primeira pessoa que nomeia o assunto sobreviveu, e só o pigarro vazio saiu?
+38. O corte foi dimensionado pelo critério, não pelo tamanho do exemplo da skill?
+39. Se a pessoa pediu para manter uma formulação com voz, ela ficou, e o tempo ou o limite de
+    caracteres foi ajustado em outro lugar?
