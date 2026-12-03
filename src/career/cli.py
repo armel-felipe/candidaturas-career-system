@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 import sys
 
-from career.paths import CAREER_STATE, OUTPUTS
+from career.paths import CAREER_STATE, OUTPUTS, ROOT
 from career.services import agent_guard as agent_guard_service
 from career.services import application_context as application_context_service
 from career.services import applications_v2 as applications_v2_service
@@ -24,6 +24,7 @@ from career.services.approvals import ApprovalStore
 from career.services import intake as intake_service
 from career.services import multiagent as multiagent_service
 from career.services import maintenance as maintenance_service
+from career.services import memory as memory_service
 from career.services import notion as notion_service
 from career.services import project as project_service
 from career.services import review as review_service
@@ -840,19 +841,33 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result.get("status") == "completed" else 1
 
     if args.command == "notion":
+        # Notion sweep/memory maintenance is project-level: it inspects the
+        # whole tracker and has no application scope.  The task registry
+        # requires an application-scoped WorkflowStateStore for application
+        # tasks, so global maintenance calls the services directly (the same
+        # rule already used by ``project diagnose-runtime``).
         if args.action == "refresh":
-            result = run_task("notion.refresh_cache", {"refresh": args.refresh})
+            token, database_id = notion_service.notion_config()
+            result = notion_service.refresh_cache(
+                token, database_id, refresh=args.refresh
+            )
             _dump(result)
             return 0
         if args.action == "build-cache":
-            result = run_task("notion.build_cache")
+            _, database_id = notion_service.notion_config()
+            result = notion_service.build_cache(database_id=database_id)
             _dump(result)
             return 0
         if args.action == "sync-memory":
             token, database_id = notion_service.notion_config()
-            refresh_result = run_task("notion.refresh_cache", {"refresh": args.refresh})
-            registry_result = run_task("registry.rebuild")
-            memory_result = run_task("memory.build")
+            refresh_result = notion_service.refresh_cache(
+                token, database_id, refresh=args.refresh
+            )
+            registry_result = memory_service.rebuild_keyword_registry_from_cache(
+                cache_path=ROOT / "inbox" / "notion" / "applications_cache.json",
+                output_path=CAREER_STATE / "derived" / "keyword_ats_registry.json",
+            )
+            memory_result = memory_service.build_memory_bundle(CAREER_STATE / "memory")
             governance_result = notion_service.backfill_governance(token, database_id, dry_run=False)
             _dump({
                 "refresh": refresh_result,

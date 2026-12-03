@@ -100,6 +100,37 @@ def test_job_description_heading_reads_role_when_company_line_has_glued_rating()
     assert notion_sync.is_company_rating_line("Beecenter Soluções em call Center3,9") is True
 
 
+def test_fit_map_guard_accepts_role_line_when_next_line_is_company() -> None:
+    description = (
+        "Diretor De E-Commerce\n"
+        "Empresa confidencial\n"
+        "Todo Brasil\n"
+        "Salário a combinar\n"
+        "Presencial\n"
+        "Hoje\n"
+        "VAGAEMPRESACOMPARATIVO\n"
+        "Veja se esta vaga combina com você\n"
+        "Saiba quantos já se inscreveram\n"
+        "Descrição longa da vaga com responsabilidades e requisitos. " * 4
+    )
+    fit_map = {"cargo": "Diretor De E-Commerce", "empresa": "Empresa confidencial"}
+
+    assert notion_sync.job_description_heading(description) == "Empresa confidencial"
+    assert "Diretor De E-Commerce" in notion_sync.job_description_heading_candidates(description)
+
+    # A three-word role followed by a two-word company line must not be
+    # discarded by the heading heuristics.
+    notion_sync.ensure_fit_map_matches_job_description(fit_map, description, None, False)
+
+    wrong_role = {**fit_map, "cargo": "Diretor de Marketing Digital"}
+    try:
+        notion_sync.ensure_fit_map_matches_job_description(wrong_role, description, None, False)
+    except SystemExit as exc:
+        assert "does not match FIT_MAP cargo" in str(exc)
+    else:  # pragma: no cover - the guard must keep blocking real mismatches
+        raise AssertionError("guard accepted a cargo that is not in the description")
+
+
 def test_notion_update_twice_skips_analysis_append_after_revision(tmp_path, monkeypatch) -> None:
     job_description = tmp_path / "job.md"
     job_description.write_text(
@@ -537,3 +568,107 @@ def test_direct_receipt_persistence_falls_back_to_local_src_when_wrapper_lacks_p
 
     assert result["direct_receipt"]["status"] == "persisted"
     assert captured["application_id"] == "notion_641"
+
+
+def test_set_governance_fields_sets_blocked_review_and_clears_artifact(
+    tmp_path, monkeypatch
+) -> None:
+    page = {
+        "id": "page-1058",
+        "url": "https://notion.test/page-1058",
+        "properties": {
+            "Etapa Funil": {"type": "select", "text": "Aplicação andamento"},
+            "Estado final": {"type": "select", "text": "done"},
+            "Arquivo final aprovado": {
+                "type": "rich_text",
+                "text": "felipe_armel_cv.docx",
+            },
+        },
+    }
+    schema = {
+        "properties": {
+            "Etapa Funil": {"type": "select"},
+            "Estado final": {
+                "type": "select",
+                "select": {"options": [{"name": "blocked_review"}, {"name": "done"}]},
+            },
+            "Arquivo final aprovado": {"type": "rich_text"},
+        }
+    }
+    writes = []
+
+    monkeypatch.setattr(
+        notion_sync, "resolve_page_by_record_id", lambda *_args: page
+    )
+    monkeypatch.setattr(notion_sync, "discover_data_source_id", lambda *_args: "ds")
+    monkeypatch.setattr(notion_sync, "retrieve_data_source", lambda *_args: schema)
+    monkeypatch.setattr(
+        notion_sync,
+        "update_page",
+        lambda _token, page_id, payload: writes.append((page_id, payload))
+        or {"id": page_id, "url": "https://notion.test/page-1058"},
+    )
+    receipt = tmp_path / "governance.json"
+
+    preview = notion_sync.set_governance_fields(
+        "token",
+        "database",
+        1058,
+        application_id="app-1058",
+        final_state="blocked_review",
+        clear_final_artifact=True,
+        reason="CV reprovado pelo gate ATS",
+        dry_run=True,
+        receipt_path=receipt,
+    )
+
+    assert preview["status"] == "dry_run"
+    assert writes == []
+
+    result = notion_sync.set_governance_fields(
+        "token",
+        "database",
+        1058,
+        application_id="app-1058",
+        final_state="blocked_review",
+        clear_final_artifact=True,
+        reason="CV reprovado pelo gate ATS",
+        receipt_path=receipt,
+    )
+
+    assert result["status"] == "governance_fields_updated"
+    assert result["funnel_stage"] == "Aplicação andamento"
+    assert len(writes) == 1
+    page_id, payload = writes[0]
+    assert page_id == "page-1058"
+    assert payload["properties"]["Estado final"] == {
+        "select": {"name": "blocked_review"}
+    }
+    assert payload["properties"]["Arquivo final aprovado"] == {"rich_text": []}
+    assert "Etapa Funil" not in payload["properties"]
+    assert json.loads(receipt.read_text(encoding="utf-8"))["history"][0]["changes"]
+
+
+def test_set_governance_fields_blocks_terminal_funnel_stage(monkeypatch) -> None:
+    page = {
+        "id": "page-2",
+        "properties": {"Etapa Funil": {"type": "select", "text": "Aplicação Feita"}},
+    }
+    monkeypatch.setattr(
+        notion_sync, "resolve_page_by_record_id", lambda *_args: page
+    )
+
+    try:
+        notion_sync.set_governance_fields(
+            "token",
+            "database",
+            2000,
+            application_id="app-2000",
+            final_state="blocked_review",
+            reason="correção de governança",
+            dry_run=True,
+        )
+    except SystemExit as exc:
+        assert "fora das etapas permitidas" in str(exc)
+    else:  # pragma: no cover - the funnel gate must fail closed
+        raise AssertionError("terminal funnel stage was allowed to change")

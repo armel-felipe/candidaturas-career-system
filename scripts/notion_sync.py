@@ -826,6 +826,179 @@ def archive_notion_record(
     return receipt
 
 
+def _governance_receipt_path(application_id: str, page_id: str, record_id: int) -> Path:
+    suffix = hashlib.sha256(
+        f"governance_fields:{page_id}:{record_id}".encode("utf-8")
+    ).hexdigest()[:16]
+    if application_id:
+        return (
+            Path(".career-state")
+            / "applications_v2"
+            / application_id
+            / "notion_receipts"
+            / f"governance_fields-{suffix}.json"
+        )
+    return Path(".career-state") / "notion_governance" / f"governance_fields-{suffix}.json"
+
+
+def _empty_governance_property_value(prop: dict[str, Any]) -> Any:
+    kind = prop.get("type")
+    if kind in {"rich_text", "title"}:
+        return {kind: []}
+    if kind == "files":
+        return {"files": []}
+    return None
+
+
+def set_governance_fields(
+    token: str,
+    database_id: str,
+    record_id: int,
+    *,
+    application_id: Optional[str] = None,
+    final_state: Optional[str] = None,
+    clear_final_artifact: bool = False,
+    reason: str,
+    dry_run: bool = False,
+    receipt_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Correct audited governance fields without stamping an approval.
+
+    Only ``Estado final`` (set) and ``Arquivo final aprovado`` (clear) are
+    mutable.  The command never writes ``Etapa Funil`` and refuses records
+    outside the allowed funnel stages, so it cannot promote a vacancy or claim
+    a CV approval that never happened.
+    """
+    justification = str(reason or "").strip()
+    if not justification:
+        raise SystemExit(
+            "set-governance-fields requires --reason describing why the governance field is corrected."
+        )
+    target_final_state = str(final_state or "").strip()
+    if not target_final_state and not clear_final_artifact:
+        raise SystemExit(
+            "set-governance-fields requires --final-state and/or --clear-final-artifact."
+        )
+
+    page = resolve_page_by_record_id(token, database_id, record_id)
+    current_status = extract_saved_property(page, "status").strip()
+    ensure_page_status_allows_update(page)
+
+    data_source_id = discover_data_source_id(token, database_id)
+    schema = retrieve_data_source(token, data_source_id)
+    properties: dict[str, Any] = {}
+    changes: list[dict[str, Any]] = []
+
+    if target_final_state:
+        property_name, property_schema = find_prop(schema, "final_state")
+        if not property_name or not property_schema:
+            raise SystemExit("Notion property not found: Estado final")
+        if property_schema.get("type") != "select":
+            raise SystemExit(
+                f"Notion property '{property_name}' has type "
+                f"'{property_schema.get('type', 'unknown')}', expected 'select'."
+            )
+        allowed_states = {
+            str(option.get("name") or "").strip()
+            for option in (property_schema.get("select") or {}).get("options", [])
+        }
+        if target_final_state not in allowed_states:
+            raise SystemExit(
+                "Estado final value is not declared by the Notion schema: "
+                f"'{target_final_state}'. Allowed: {', '.join(sorted(allowed_states))}"
+            )
+        previous_state = extract_saved_property(page, "final_state")
+        if normalize_text(previous_state) != normalize_text(target_final_state):
+            properties[property_name] = property_value(property_schema, target_final_state)
+            changes.append(
+                {
+                    "field": property_name,
+                    "previous": previous_state,
+                    "next": target_final_state,
+                }
+            )
+
+    if clear_final_artifact:
+        property_name, property_schema = find_prop(schema, "final_artifact")
+        if not property_name or not property_schema:
+            raise SystemExit("Notion property not found: Arquivo final aprovado")
+        previous_artifact = extract_saved_property(page, "final_artifact")
+        if previous_artifact:
+            cleared_value = _empty_governance_property_value(property_schema)
+            if cleared_value is None:
+                raise SystemExit(
+                    f"Notion property '{property_name}' has unsupported type "
+                    f"'{property_schema.get('type', 'unknown')}' for clearing."
+                )
+            properties[property_name] = cleared_value
+            changes.append(
+                {"field": property_name, "previous": previous_artifact, "next": ""}
+            )
+
+    resolved_receipt = (
+        Path(receipt_path)
+        if receipt_path
+        else _governance_receipt_path(
+            str(application_id or "").strip(), page["id"], record_id
+        )
+    )
+
+    if not changes:
+        return {
+            "status": "no_change",
+            "resolved_page_id": page["id"],
+            "resolved_record_id": record_id,
+            "application_id": application_id,
+            "current_funnel_stage": current_status,
+            "receipt_path": str(resolved_receipt),
+        }
+
+    if dry_run:
+        return {
+            "status": "dry_run",
+            "resolved_page_id": page["id"],
+            "resolved_record_id": record_id,
+            "application_id": application_id,
+            "current_funnel_stage": current_status,
+            "would_change": changes,
+            "receipt_path": str(resolved_receipt),
+        }
+
+    payload = {"properties": properties}
+    validate_notion_payload_text(payload)
+    updated_page = update_page(token, page["id"], payload)
+    receipt = {
+        "status": "governance_fields_updated",
+        "record_id": record_id,
+        "page_id": page["id"],
+        "application_id": application_id,
+        "previous_funnel_stage": current_status,
+        "funnel_stage": current_status,
+        "changes": changes,
+        "reason": justification,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "notion_url": updated_page.get("url"),
+    }
+    resolved_receipt.parent.mkdir(parents=True, exist_ok=True)
+    receipts: dict[str, Any] = {"version": 1, "history": []}
+    if resolved_receipt.exists():
+        try:
+            loaded = json.loads(resolved_receipt.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                receipts = loaded
+        except json.JSONDecodeError:
+            receipts = {"version": 1, "history": []}
+    history = receipts.get("history")
+    if not isinstance(history, list):
+        history = []
+    history.append(receipt)
+    receipts["history"] = history
+    resolved_receipt.write_text(
+        json.dumps(receipts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return receipt
+
+
 def _receipt_path_is_writable(receipt_path: Path) -> bool:
     """Return True when the receipt path can be written; never raise."""
     try:
@@ -1292,8 +1465,41 @@ def job_description_heading(text: str) -> str:
     return fallback
 
 
-    if job_description_path and job_description_path.name.startswith("notion_record_"):
-        raise SystemExit("Refusing to create a new Notion record for a vacancy that originated from Notion. Use update-from-fit-map or update-from-fit-map-record instead.")
+JOB_DESCRIPTION_HEADER_LINE_LIMIT = 9
+
+
+def job_description_heading_candidates(
+    text: str, *, limit: int = JOB_DESCRIPTION_HEADER_LINE_LIMIT
+) -> list[str]:
+    """Return the plausible headline lines at the top of a job description.
+
+    Marketplace descriptions open with different combinations: the role, the
+    employer name, the legal name, the employer plus a glued rating, or a
+    location/salary block.  ``job_description_heading`` can only return one
+    line, so the FIT_MAP guard also inspects every headline candidate before
+    declaring a mismatch.
+    """
+    metadata_prefixes = (
+        "empresa:",
+        "fonte:",
+        "portal:",
+        "extraído em:",
+        "extraido em:",
+    )
+    candidates: list[str] = []
+    for raw_line in text.splitlines():
+        cleaned = raw_line.strip().lstrip("#").strip()
+        if not cleaned:
+            continue
+        if cleaned.casefold().startswith(metadata_prefixes):
+            continue
+        if is_job_description_boilerplate_heading(cleaned):
+            continue
+        candidates.append(cleaned)
+        if len(candidates) >= limit:
+            break
+    return candidates
+
 
 def ensure_fit_map_matches_job_description(
     fit_map: dict,
@@ -1343,9 +1549,21 @@ def ensure_fit_map_matches_job_description(
     role_normalized = normalize_text(role)
     company_normalized = normalize_text(company)
 
+    role_heading_line = ""
+    if heading and role_normalized and role_normalized not in heading_normalized:
+        for candidate in job_description_heading_candidates(job_description):
+            if role_normalized in normalize_text(candidate):
+                role_heading_line = candidate
+                break
+
     if heading:
         if role_normalized and role_normalized not in heading_normalized:
-            if role_slug and role_slug in actual_slug:
+            if role_heading_line:
+                warnings.append(
+                    f"job description heading resolved to '{heading}', but FIT_MAP "
+                    f"cargo '{role}' matches headline line '{role_heading_line}'"
+                )
+            elif role_slug and role_slug in actual_slug:
                 warnings.append(
                     f"job description heading does not match FIT_MAP cargo '{role}' in heading '{heading}', but filename matches cargo slug"
                 )
@@ -3890,6 +4108,15 @@ def main() -> int:
         "--receipt", default=str(DEFAULT_NOTION_ARCHIVE_RECEIPT_PATH)
     )
 
+    governance_fields_parser = subparsers.add_parser("set-governance-fields")
+    governance_fields_parser.add_argument("record_id", type=int)
+    governance_fields_parser.add_argument("--application-id", default=None)
+    governance_fields_parser.add_argument("--final-state", default=None)
+    governance_fields_parser.add_argument("--clear-final-artifact", action="store_true")
+    governance_fields_parser.add_argument("--reason", required=True)
+    governance_fields_parser.add_argument("--dry-run", action="store_true")
+    governance_fields_parser.add_argument("--receipt", default=None)
+
     args = parser.parse_args()
     if args.command in {"create-from-fit-map", "update-from-fit-map", "update-from-fit-map-record"}:
         require_direct_notion_scope(args.application_id, dry_run=args.dry_run)
@@ -3921,6 +4148,22 @@ def main() -> int:
             dry_run=args.dry_run,
             report_path=Path(args.report),
             include_in_progress=args.include_in_progress,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "set-governance-fields":
+        require_direct_notion_scope(args.application_id, dry_run=args.dry_run)
+        result = set_governance_fields(
+            token,
+            database_id,
+            args.record_id,
+            application_id=args.application_id,
+            final_state=args.final_state,
+            clear_final_artifact=args.clear_final_artifact,
+            reason=args.reason,
+            dry_run=args.dry_run,
+            receipt_path=Path(args.receipt) if args.receipt else None,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
