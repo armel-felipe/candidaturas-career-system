@@ -160,6 +160,102 @@ def register_verified_delivery(
     }
 
 
+def register_unapproved_delivery(
+    *,
+    database: Database,
+    application_id: str,
+    artifact_path: Path,
+    delivery_report_path: Path,
+    receipt_path: Path,
+    blocker_reason: str,
+    workspace_root: Path | None = None,
+) -> dict[str, str]:
+    """Record a confirmed external delivery without treating it as approved.
+
+    This receipt is deliberately not bound to an ``artifact_version``. It
+    preserves evidence that the file reached its destination while keeping
+    approval and delivery gates unsatisfied.
+    """
+
+    root = (workspace_root or ROOT).resolve()
+    artifact_path = artifact_path.resolve()
+    delivery_report_path = delivery_report_path.resolve()
+    receipt_path = receipt_path.resolve()
+    blocker_reason = str(blocker_reason or "").strip()
+    if not artifact_path.is_file():
+        raise ValueError("delivered artifact does not exist")
+    if not delivery_report_path.is_file():
+        raise ValueError("delivery report does not exist")
+    if not blocker_reason:
+        raise ValueError("blocker_reason is required for an unapproved delivery")
+
+    try:
+        delivery_report = json.loads(delivery_report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError("delivery report is not valid JSON") from exc
+    if not isinstance(delivery_report, dict) or delivery_report.get("status") != "delivered":
+        raise ValueError("delivery report is not a confirmed delivery")
+
+    database.migrate()
+    from career.services.persistence.application_repository import ApplicationRepository
+
+    ApplicationRepository(database).resolve(application_id=application_id)
+    artifact_hash = sha256_file(artifact_path)
+    delivery_report_hash = sha256_file(delivery_report_path)
+    now = utc_now_iso()
+    delivery_id = f"delivery-unapproved-{application_id}-{artifact_hash}"
+    receipt_payload: dict[str, Any] = {
+        "status": "delivered_unapproved",
+        "channel": "onedrive",
+        "application_id": application_id,
+        "artifact_hash": artifact_hash,
+        "destination": str(delivery_report.get("destination") or ""),
+        "delivery_report_path": str(delivery_report_path),
+        "delivery_report_hash": delivery_report_hash,
+        "blocker_reason": blocker_reason,
+    }
+    write_json(receipt_path, receipt_payload)
+    receipt_hash = sha256_file(receipt_path)
+    with database.transaction(immediate=True) as conn:
+        conn.execute(
+            """
+            INSERT INTO deliveries
+                (delivery_id, application_id, artifact_version_id, channel, target,
+                 status, report_path, report_hash, payload_json, delivered_at)
+            VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(delivery_id) DO UPDATE SET
+                target = excluded.target,
+                status = excluded.status,
+                report_path = excluded.report_path,
+                report_hash = excluded.report_hash,
+                payload_json = excluded.payload_json,
+                delivered_at = excluded.delivered_at
+            """,
+            (
+                delivery_id,
+                application_id,
+                "onedrive",
+                str(delivery_report.get("destination") or ""),
+                "delivered_unapproved",
+                str(receipt_path),
+                receipt_hash,
+                json.dumps(receipt_payload, ensure_ascii=False, sort_keys=True),
+                now,
+            ),
+        )
+    from career.services.applications_v2 import synchronize_application_projection
+
+    synchronize_application_projection(application_id, database, workspace_root=root)
+    return {
+        "status": "delivered_unapproved",
+        "delivery_id": delivery_id,
+        "receipt_path": str(receipt_path),
+        "artifact_hash": artifact_hash,
+        "destination": str(delivery_report.get("destination") or ""),
+        "blocker_reason": blocker_reason,
+    }
+
+
 class CanonicalDeliveryCellAdapter:
     """Lazy adapter for the canonical rclone delivery command.
 

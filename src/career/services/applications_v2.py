@@ -202,6 +202,40 @@ def build_sqlite_application_projection(
     gates = GateRepository(db)
     receipt_payload = gates.compatibility_payload(application.application_id)
     status = "completed" if decision.stage is ApplicationStage.CORE_PACKAGE_SEALED else "pending"
+    delivery_status = None
+    delivery_blocker_reason = None
+    if decision.cv_artifact_id:
+        cv_artifact = db.fetch_one(
+            """SELECT version_id, content_hash, source_revision_id,
+                      positioning_revision_id, run_id
+                 FROM artifact_versions WHERE version_id = ?""",
+            (decision.cv_artifact_id,),
+        )
+        if cv_artifact is not None:
+            if _has_verified_onedrive_delivery(application.application_id, cv_artifact, db):
+                delivery_status = "delivered"
+            else:
+                unapproved_delivery = _unapproved_onedrive_delivery_for_hash(
+                    application.application_id,
+                    str(cv_artifact.get("content_hash") or ""),
+                    db,
+                )
+                if unapproved_delivery is not None:
+                    delivery_status = "delivered_unapproved"
+                    delivery_blocker_reason = str(
+                        unapproved_delivery["payload"].get("blocker_reason") or ""
+                    )
+    else:
+        unapproved_delivery = _unapproved_onedrive_delivery_for_hash(
+            application.application_id,
+            None,
+            db,
+        )
+        if unapproved_delivery is not None:
+            delivery_status = "delivered_unapproved"
+            delivery_blocker_reason = str(
+                unapproved_delivery["payload"].get("blocker_reason") or ""
+            )
     payload = {
         **receipt_payload,
         "application_id": application.application_id,
@@ -210,6 +244,8 @@ def build_sqlite_application_projection(
         "status": status,
         "next_action": decision.next_required_step,
         "next_required_step": decision.next_required_step,
+        "delivery_status": delivery_status,
+        "delivery_blocker_reason": delivery_blocker_reason,
         "active_job": {
             "application_id": application.application_id,
             "fingerprint": application.fingerprint,
@@ -417,6 +453,17 @@ def _derive_application_stage_decision(
         return _StageDecision(ApplicationStage.CV_REVIEW_PENDING, "rerun_cv_review", revision_id, artifact_id)
 
     if not _has_verified_onedrive_delivery(application_id, cv, db):
+        if _unapproved_onedrive_delivery_for_hash(
+            application_id,
+            str(cv["content_hash"]),
+            db,
+        ) is not None:
+            return _StageDecision(
+                ApplicationStage.ONEDRIVE_PENDING,
+                "reconcile_unapproved_delivery",
+                revision_id,
+                artifact_id,
+            )
         return _StageDecision(ApplicationStage.ONEDRIVE_PENDING, "deliver_cv_onedrive", revision_id, artifact_id)
     if not _has_verified_notion_sync(application_id, cv, db):
         return _StageDecision(ApplicationStage.NOTION_PENDING, "sync_notion", revision_id, artifact_id)
@@ -468,6 +515,32 @@ def _has_verified_onedrive_delivery(application_id: str, artifact, db: Database)
         require_report=True,
         require_receipt_path=False,
     )
+
+
+def _unapproved_onedrive_delivery_for_hash(
+    application_id: str,
+    artifact_hash: str | None,
+    db: Database,
+) -> dict[str, Any] | None:
+    rows = db.fetch_all(
+        """SELECT delivery_id, report_path, report_hash, payload_json
+             FROM deliveries
+            WHERE application_id = ?
+              AND channel = 'onedrive'
+              AND status = 'delivered_unapproved'
+            ORDER BY delivered_at DESC, delivery_id DESC""",
+        (application_id,),
+    )
+    for row in rows:
+        try:
+            payload = json.loads(str(row.get("payload_json") or "{}"))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and (
+            artifact_hash is None or payload.get("artifact_hash") == artifact_hash
+        ):
+            return {**row, "payload": payload}
+    return None
 
 
 def _has_verified_notion_sync(application_id: str, artifact, db: Database) -> bool:

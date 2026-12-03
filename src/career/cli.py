@@ -447,6 +447,10 @@ def build_parser() -> argparse.ArgumentParser:
     maintenance_request = maintenance_sub.add_parser("request")
     maintenance_request.add_argument("--objective", required=True)
     maintenance_request.add_argument("--allow-path", action="append", required=True)
+    maintenance_request.add_argument("--spec", required=True, help="JSON object containing maintenance requirements")
+    maintenance_request.add_argument("--evidence", required=True, help="JSON object documenting the observed issue")
+    maintenance_request.add_argument("--requester-profile", required=True)
+    maintenance_request.add_argument("--roadmap-id", required=True)
     maintenance_apply = maintenance_sub.add_parser("apply")
     maintenance_apply.add_argument("--patch", required=True)
     maintenance_apply.add_argument("--request", required=True)
@@ -1807,11 +1811,29 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "maintenance":
         try:
             if args.action == "request":
+                spec = json.loads(args.spec)
+                evidence = json.loads(args.evidence)
+                if not isinstance(spec, dict):
+                    raise ValueError("maintenance --spec must be a JSON object")
+                if not isinstance(evidence, dict):
+                    raise ValueError("maintenance --evidence must be a JSON object")
+                if not isinstance(spec.get("requirements"), list) or not spec["requirements"]:
+                    raise ValueError("maintenance --spec must contain a non-empty requirements list")
+                if not evidence:
+                    raise ValueError("maintenance --evidence must not be empty")
+                if not args.requester_profile.strip():
+                    raise ValueError("maintenance --requester-profile must not be empty")
+                if not args.roadmap_id.strip():
+                    raise ValueError("maintenance --roadmap-id must not be empty")
                 _dump(
                     maintenance_service.create_maintenance_request(
                         Path.cwd(),
                         objective=args.objective,
                         allowed_paths=args.allow_path,
+                        spec=spec,
+                        evidence=evidence,
+                        requester_profile=args.requester_profile,
+                        roadmap_id=args.roadmap_id,
                     )
                 )
                 return 0

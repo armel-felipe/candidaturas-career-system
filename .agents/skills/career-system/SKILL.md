@@ -360,11 +360,14 @@ por sessão quando houver estado contaminado e deve então registrar o bloqueio,
 sem reutilizar outra candidatura.
 
 Quando a causa estiver no código canônico, a correção é permitida por um
-pedido de manutenção revisável. Use `npm run maintenance:request` para
-allowlistar somente os arquivos afetados e `npm run maintenance:apply` em
-dry-run antes de `--apply`. O mecanismo rejeita paths de estado, outputs,
-SQLite e artefatos. Após uma correção, rerode os testes e gates da etapa; não
-altere DOCX, FIT_MAP, registry ou banco para contornar uma reprovação.
+pedido de manutenção revisável. Use `npm run maintenance:request` com
+`--spec` contendo uma lista não vazia de `requirements`, `--evidence` como
+objeto JSON, `--requester-profile` e `--roadmap-id` explícitos, além de
+allowlistar somente os arquivos afetados. Valide o request sem edição manual
+e use `npm run maintenance:apply` em dry-run antes de `--apply`. O mecanismo
+rejeita paths de estado, outputs, SQLite e artefatos. Após uma correção, rerode
+os testes e gates da etapa; não altere DOCX, FIT_MAP, registry ou banco para
+contornar uma reprovação.
 
 Use as referências nesta ordem:
 

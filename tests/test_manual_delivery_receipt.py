@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from career.services.applications_v2 import ApplicationStage, build_sqlite_application_projection
 from career.services.database import Database
-from career.services.delivery import register_verified_delivery
+from career.services.delivery import register_unapproved_delivery, register_verified_delivery
 from career.services.persistence.analysis_repository import AnalysisRepository
 from career.services.persistence.application_repository import (
     ApplicationIdentity,
@@ -170,5 +172,176 @@ def test_manual_delivery_records_receipt_for_canonical_projection(tmp_path: Path
             "SELECT COUNT(*) AS count FROM deliveries WHERE application_id = ?",
             (application.application_id,),
         )["count"] == 1
+    finally:
+        db.close()
+
+
+def test_unapproved_manual_delivery_is_visible_but_does_not_satisfy_delivery_gate(tmp_path: Path) -> None:
+    db = Database(db_path=tmp_path / "runtime.db")
+    try:
+        application, _artifact, artifact_path = _prepare_approved_cv(tmp_path, db)
+        external_report = tmp_path / "unapproved-delivery-report.json"
+        external_report.write_text(
+            json.dumps(
+                {
+                    "status": "delivered",
+                    "destination": "onedrive:01_armel/Curriculos/personalizados/cv.docx",
+                }
+            ),
+            encoding="utf-8",
+        )
+        receipt_path = tmp_path / "unapproved-delivery-receipt.json"
+
+        result = register_unapproved_delivery(
+            database=db,
+            application_id=application.application_id,
+            artifact_path=artifact_path,
+            delivery_report_path=external_report,
+            receipt_path=receipt_path,
+            blocker_reason="delivery_not_approved_by_cv_gate",
+            workspace_root=tmp_path,
+        )
+
+        assert result["status"] == "delivered_unapproved"
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        assert receipt["artifact_hash"] == sha256_file(artifact_path)
+        assert receipt["destination"].endswith("cv.docx")
+        assert receipt["delivery_report_path"] == str(external_report.resolve())
+        assert receipt["delivery_report_hash"] == sha256_file(external_report)
+        assert receipt["blocker_reason"] == "delivery_not_approved_by_cv_gate"
+        row = db.fetch_one(
+            "SELECT artifact_version_id, status, payload_json FROM deliveries WHERE application_id = ?",
+            (application.application_id,),
+        )
+        assert row["artifact_version_id"] is None
+        assert row["status"] == "delivered_unapproved"
+        projection = build_sqlite_application_projection(application.application_id, db)
+        assert projection.stage is ApplicationStage.ONEDRIVE_PENDING
+        assert projection.next_required_step == "reconcile_unapproved_delivery"
+        assert projection.compatibility_payload["delivery_status"] == "delivered_unapproved"
+        assert db.fetch_one(
+            "SELECT status FROM artifact_versions WHERE application_id = ? AND kind = 'cv'",
+            (application.application_id,),
+        )["status"] == "review_passed"
+        assert db.fetch_one(
+            "SELECT COUNT(*) AS count FROM artifact_versions WHERE application_id = ? AND kind = 'cv'",
+            (application.application_id,),
+        )["count"] == 1
+    finally:
+        db.close()
+
+
+def test_verified_delivery_still_requires_a_reviewed_current_artifact(tmp_path: Path) -> None:
+    db = Database(db_path=tmp_path / "runtime.db")
+    try:
+        application, _artifact, artifact_path = _prepare_approved_cv(tmp_path, db)
+        external_report = tmp_path / "delivery-report.json"
+        external_report.write_text(
+            json.dumps(
+                {
+                    "status": "delivered",
+                    "destination": "onedrive:01_armel/Curriculos/personalizados/cv.docx",
+                }
+            ),
+            encoding="utf-8",
+        )
+        receipt_path = tmp_path / "delivery-receipt.json"
+
+        result = register_verified_delivery(
+            database=db,
+            application_id=application.application_id,
+            artifact_path=artifact_path,
+            delivery_report_path=external_report,
+            receipt_path=receipt_path,
+            workspace_root=tmp_path,
+        )
+
+        assert result["status"] == "delivered"
+        projection = build_sqlite_application_projection(application.application_id, db)
+        assert projection.compatibility_payload["delivery_status"] == "delivered"
+        assert projection.next_required_step == "sync_notion"
+    finally:
+        db.close()
+
+
+def test_verified_delivery_rejects_an_artifact_without_registered_validation(tmp_path: Path) -> None:
+    db = Database(db_path=tmp_path / "runtime.db")
+    try:
+        application = ApplicationRepository(db).create_application(
+            ApplicationIdentity(
+                application_id="app-without-artifact",
+                company="Example",
+                role="Operations Lead",
+                fingerprint="a" * 64,
+            )
+        )
+        artifact_path = tmp_path / "unreviewed.docx"
+        artifact_path.write_bytes(b"unreviewed file")
+        external_report = tmp_path / "delivery-report.json"
+        external_report.write_text(
+            json.dumps(
+                {
+                    "status": "delivered",
+                    "destination": "onedrive:01_armel/Curriculos/personalizados/unreviewed.docx",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ValueError, match="not bound to exactly one current CV artifact"):
+            register_verified_delivery(
+                database=db,
+                application_id=application.application_id,
+                artifact_path=artifact_path,
+                delivery_report_path=external_report,
+                receipt_path=tmp_path / "receipt.json",
+                workspace_root=tmp_path,
+            )
+    finally:
+        db.close()
+
+
+def test_unapproved_delivery_projects_when_application_has_no_artifact_version(tmp_path: Path) -> None:
+    db = Database(db_path=tmp_path / "runtime.db")
+    try:
+        application = ApplicationRepository(db).create_application(
+            ApplicationIdentity(
+                application_id="app-no-artifact-version",
+                company="Example",
+                role="Operations Lead",
+                fingerprint="b" * 64,
+            )
+        )
+        artifact_path = tmp_path / "delivered-without-registration.docx"
+        artifact_path.write_bytes(b"delivered but not registered")
+        external_report = tmp_path / "delivery-report.json"
+        external_report.write_text(
+            json.dumps(
+                {
+                    "status": "delivered",
+                    "destination": "onedrive:01_armel/Curriculos/personalizados/cv.docx",
+                }
+            ),
+            encoding="utf-8",
+        )
+        register_unapproved_delivery(
+            database=db,
+            application_id=application.application_id,
+            artifact_path=artifact_path,
+            delivery_report_path=external_report,
+            receipt_path=tmp_path / "unapproved-receipt.json",
+            blocker_reason="artifact_version_missing",
+            workspace_root=tmp_path,
+        )
+
+        projection = build_sqlite_application_projection(application.application_id, db)
+
+        assert projection.cv_artifact_id is None
+        assert projection.compatibility_payload["delivery_status"] == "delivered_unapproved"
+        assert projection.compatibility_payload["delivery_blocker_reason"] == "artifact_version_missing"
+        assert db.fetch_one(
+            "SELECT COUNT(*) AS count FROM artifact_versions WHERE application_id = ?",
+            (application.application_id,),
+        )["count"] == 0
     finally:
         db.close()

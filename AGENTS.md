@@ -749,7 +749,7 @@ para mascarar um gate.
 Fluxo obrigatório:
 
 ```bash
-npm run maintenance:request -- --objective "<causa e correção>" --allow-path src/<arquivo>
+npm run maintenance:request -- --objective "<causa e correção>" --allow-path src/<arquivo> --spec '{"requirements":[{"id":"REQ-1","text":"<critério verificável>"}]}' --evidence '{"observed":"<falha reproduzida>"}' --requester-profile codex --roadmap-id MAINT-XXX
 npm run maintenance:apply -- --patch <patch.diff> --request <request.json>
 npm run maintenance:apply -- --patch <patch.diff> --request <request.json> --apply
 ```
